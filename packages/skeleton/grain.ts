@@ -81,7 +81,7 @@ export const processLaw: Law = {
       return [{ kind: 'convert', from: b.id, fromRes: 'quantity', amount, to: b.id, toRes: 'processed', produced: amount, lossTo: b.id, lossRes: 'processed' }];
     }
     return [
-      { kind: 'spawn', id: (w as World).nextSpawnId(`${a.id}/${becomes}`), def: becomes, state: { attachedTo: a.id }, from: b.id, fromRes: 'processed', amount: res(b, 'processed') },
+      { kind: 'spawn', series: `${a.id}/${becomes}`, def: becomes, state: { attachedTo: a.id }, from: b.id, fromRes: 'processed', amount: res(b, 'processed') },
       { kind: 'despawn', thing: b.id, to: b.id, toRes: 'processed', produced: 0, lossTo: b.id, lossRes: 'processed' },
     ];
   },

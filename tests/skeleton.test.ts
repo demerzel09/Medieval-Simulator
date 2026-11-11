@@ -223,6 +223,32 @@ describe('skeleton: 値の四区分（属性・状態・関係・資源）', () 
     // 途中の時刻 t で止めれば、そこまで走らせた世界と同じ
     const mid = replayFruit(initial, live.ledger, 2 * DAY);
     expect(dump(mid)).toBe(dump(runFruitDays(2, { persons: 2 }).scenario.world));
+    // 採番の続きも同じ（再生した世界から走らせ続けても、既にある id を採番し直さない）
+    expect(replayed.save().spawnSeq).toEqual(live.save().spawnSeq);
+  });
+
+  it('法則は id を決めず系列の名を渡し、世界が適用のときに採番する。記憶に渡る窓は時刻だけ', () => {
+    const w = new World();
+    w.addDef({ name: 'seed', res: {} });
+    w.addThing('soil', 'soil', { attr: { fertile: true }, res: { stock: 5 } });
+    w.addLaw({ id: 'sprout', version: 't', pair: (a, b) => (a.id === b.id && 'fertile' in a.attr ? [{ kind: 'spawn', series: `${a.id}/seed`, def: 'seed', from: a.id, fromRes: 'stock', amount: 1 }] : []) });
+    w.tick(DT);
+    w.tick(DT);
+    expect(w.query((t) => t.kind === 'seed').map((t) => t.id)).toEqual(['soil/seed#1', 'soil/seed#2']);
+    expect(flows(w, 'sprout').map((e) => ('effect' in e && e.effect.kind === 'spawn' ? [e.effect.id, 'series' in e.effect] : []))).toEqual([['soil/seed#1', false], ['soil/seed#2', false]]);
+    expect(() => {
+      const bad = new World();
+      bad.addDef({ name: 'seed' });
+      bad.addThing('soil', 'soil', { res: { stock: 1 } });
+      bad.addLaw({ id: 'bad', version: 't', pair: (a) => [{ kind: 'spawn', def: 'seed', from: a.id, fromRes: 'stock', amount: 1 }] });
+      bad.tick(DT);
+    }).toThrow(/id or a series/);
+    const seen: string[][] = [];
+    const m = new World();
+    m.addThing('P', 'person', { state: { alive: 'yes' } });
+    m.addMemory({ id: 'probe', version: 't', recognize: (_o, clock) => (seen.push(Object.keys(clock)), null) });
+    m.tick(DT);
+    expect(seen).toEqual([['now']]);
   });
 });
 

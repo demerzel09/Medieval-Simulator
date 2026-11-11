@@ -119,7 +119,7 @@ export function novelOutcome(w: World, person: ThingId) {
   const t = w.thing(person)!;
   const died = w.ledger.find((e) => 'law' in e && e.law === 'starve' && e.a === person);
   const kindOfId = new Map<string, string>();
-  for (const e of w.ledger) if ('law' in e && e.effect.kind === 'spawn') kindOfId.set(e.effect.id, e.effect.def);
+  for (const e of w.ledger) if ('law' in e && e.effect.kind === 'spawn' && e.effect.id !== undefined) kindOfId.set(e.effect.id, e.effect.def);
   const tally: Record<string, { n: number; first: number }> = {};
   const note = (key: string, at: number) => {
     const x = (tally[key] ??= { n: 0, first: at / 60 });

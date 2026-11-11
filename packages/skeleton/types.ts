@@ -14,6 +14,34 @@
 export type ThingId = string;
 export type Scalar = number | string | boolean;
 
+/**
+ * 世界の進行が自分で読み書きする値の名（予約語）。世界の進行と解決が名で知っているのはこれだけで、ほかの札・状態・資源の名は
+ * 定義と法則・感覚・記憶・心のものである。空間（位置）、付属、生死、意図、量、心の種類は、中身ではなく構造なので核が持つ。
+ * 名を変えると設定のファイルと記録のファイルの形が変わる。
+ */
+export const CORE = {
+  /** 状態: 位置。付属している事物は付属先の位置にある。 */
+  x: 'x',
+  y: 'y',
+  /** 状態: 付属先の事物の id（無ければ空）。 */
+  attachedTo: 'attachedTo',
+  /** 状態: 生死（ALIVE か DEAD）。ALIVE の事物だけが知覚し、記憶し、心が働く。 */
+  alive: 'alive',
+  /** 状態: 意図と、その相手・行き先。心が選び、法則が読む。 */
+  intent: 'intent',
+  target: 'target',
+  targetX: 'targetX',
+  targetY: 'targetY',
+  /** 資源: 生まれた事物が持つ量（生成と消滅の保存則）。 */
+  quantity: 'quantity',
+  /** 属性: 心の種類の名。 */
+  mind: 'mind',
+} as const;
+export const ALIVE = 'yes';
+export const DEAD = 'no';
+/** 死んだ事物の意図。 */
+export const NO_INTENT = 'none';
+
 /** 属性（仕様）。札（presence）と値。読み取り専用。 */
 export type Attrs = Readonly<Record<string, Scalar>>;
 /** 状態。更新が書く。 */
@@ -68,8 +96,12 @@ export type Effect =
    * force は要求者が提供した有効な力（握る力、刃物）。同じ物を取り合えば、力の大きい要求が通り、同点は要求者の id 順。持ち主の意思ではなく物理が決める。
    */
   | { kind: 'reassign'; thing: ThingId; from: ThingId; to: ThingId; force?: number }
-  /** 事物の生成。種類の定義 def から作り、state で初期の状態を上書きする。量は源泉の資源から引き、生まれる事物の資源 quantity になる（保存則）。 */
-  | { kind: 'spawn'; id: ThingId; def: string; attr?: Attrs; state?: State; from: ThingId; fromRes: string; amount: number }
+  /**
+   * 事物の生成。種類の定義 def から作り、state で初期の状態を上書きする。量は源泉の資源から引き、生まれる事物の資源 quantity になる（保存則）。
+   * 法則は id を決めず、系列の名 series を渡す。世界が適用のときに `{series}#番号` を採番し、記録にはその id が残る（法則は何も書かない）。
+   * id を直に渡すのは、場面の構築（seed）と、記録からの再生だけ。
+   */
+  | { kind: 'spawn'; id?: ThingId; series?: string; def: string; attr?: Attrs; state?: State; from: ThingId; fromRes: string; amount: number }
   /** 事物の消滅。量は行き先の資源へ移り、差分は loss へ。 */
   | { kind: 'despawn'; thing: ThingId; to: ThingId; toRes: string; produced: number; lossTo: ThingId; lossRes: string }
   /** 位置（状態 x, y）の変化。動いた分の費用（資源）を別の事物へ移す。 */
@@ -100,7 +132,12 @@ export type InfoEffect =
   /** 意図:人物が自分の状態 intent・target を定める。心だけが自分に対して使える。 */
   | { kind: 'intend'; person: ThingId; intent: string; target?: ThingId; targetX?: number; targetY?: number };
 
-/** 世界の読み取り専用の窓。法則と世界の進行だけが使う。心には渡さない。 */
+/** 時刻だけの窓。記憶に渡す。記憶は世界の真実を読まず、知覚が心象に写したものだけから計算する。 */
+export interface Clock {
+  readonly now: number;
+}
+
+/** 世界の読み取り専用の窓。法則と感覚が使う。記憶と心には渡さない。 */
 export interface WorldView {
   readonly now: number;
   thing(id: ThingId): ThingSnapshot | undefined;
@@ -108,8 +145,8 @@ export interface WorldView {
   /** 事物の位置。付属している事物は付属先の位置。 */
   positionOf(id: ThingId): { x: number; y: number } | undefined;
   distance(a: ThingId, b: ThingId): number;
-  /** 範囲の種類ごとの判定。sight は観測者の視界と対象の見える範囲、reach は手の届く範囲、smell は匂い。属性で決まる。 */
-  inRange(kind: 'sight' | 'reach' | 'smell', subject: ThingId, object: ThingId): boolean;
+  /** holder に付いている事物（状態 attachedTo が holder のもの。id の順）。組の相手の持ち物・付いた実を読む口。 */
+  attached(holder: ThingId): ThingSnapshot[];
   /** 種類の定義を、親の既定値を継いで解決した形で返す。 */
   def(name: string): { attr: Record<string, Scalar>; state: State; res: Resources; rel: Relations };
 }
@@ -153,9 +190,9 @@ export interface Memory {
    * 認識の一歩: 観測者の写しを見て、心象の項目に重ねる値（項目の名 → 値）。何もしなければ null。dt はこの刻みの長さ。
    * 重ねる先は相手の物の項目のほか、種類の知識（`kind:名`）や信念のような、物でない項目でもよい。
    */
-  recognize?(observer: ThingSnapshot, w: WorldView, dt: number): Relations | null;
+  recognize?(observer: ThingSnapshot, clock: Clock, dt: number): Relations | null;
   /** 観測者の、相手 about についての心象 entry を見て、心象の項目に重ねる値。何もしなければ null。 */
-  learn?(observer: ThingSnapshot, about: ThingId, entry: Relation, w: WorldView, dt: number): Relations | null;
+  learn?(observer: ThingSnapshot, about: ThingId, entry: Relation, clock: Clock, dt: number): Relations | null;
 }
 
 /** 記録: 起きたことの記述。物理層は適用した流れ、情報層は事象。再現と検査に使う。 */

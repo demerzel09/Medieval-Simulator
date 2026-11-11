@@ -6,7 +6,7 @@
 // 持ち主の意思（好み、渡す）は解決の規則ではなく、持ち主自身の行為（法則）である。
 // 取り合いの規則はこれまでに変わってきた（持ち主の好み → 要求の力）ので、世界の進行（world.ts）から分けてここに置く。
 
-import type { Effect, Law, ThingId } from './types.js';
+import { CORE, type Effect, type Law, type ThingId } from './types.js';
 
 /** 一つの法則が一つの組に出した要求の束。不可分な効果を含めば全か無か。 */
 export interface Bundle {
@@ -93,11 +93,11 @@ function claimOf(bundle: Bundle, e: Effect, holdings: Holdings): Claim | undefin
     case 'use':
       return { bundle, owner: e.thing, key: `${e.thing}|cap:${e.capacity}`, amount: e.amount, indivisible: true, force: 0 };
     case 'reassign':
-      return { bundle, owner: e.thing, key: `${e.thing}|attachedTo`, amount: 1, indivisible: true, force: e.force ?? 0 };
+      return { bundle, owner: e.thing, key: `${e.thing}|${CORE.attachedTo}`, amount: 1, indivisible: true, force: e.force ?? 0 };
     case 'spawn':
       return { bundle, owner: e.from, key: `${e.from}|${e.fromRes}`, amount: e.amount, indivisible: true, force: 0 };
     case 'despawn':
-      return { bundle, owner: e.thing, key: `${e.thing}|quantity`, amount: holdings.quantity(e.thing) ?? 1, indivisible: true, force: 0 };
+      return { bundle, owner: e.thing, key: `${e.thing}|${CORE.quantity}`, amount: holdings.quantity(e.thing) ?? 1, indivisible: true, force: 0 };
   }
 }
 
@@ -124,7 +124,7 @@ function shareResource(key: string, claims: Claim[], holdings: Holdings, factor:
 function available(key: string, claims: Claim[], owner: ThingId, holdings: Holdings): number {
   const res = key.slice(key.indexOf('|') + 1);
   if (res.startsWith('cap:')) return capacityOf(claims);
-  if (res === 'attachedTo') return 1;
+  if (res === CORE.attachedTo) return 1;
   return holdings.amount(owner, res);
 }
 

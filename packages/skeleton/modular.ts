@@ -11,7 +11,7 @@
 // 心は記憶を持たず、モデルのパラメータはすべて心象に置くので、記録から再生すると心象まで同じになる。
 // この枠組みは物の種類の名を知らない。何を源とみなし、何を観察するか、どの規則を並べるかは、段ごとの組（ModelSet・RuleSet）が決める。
 
-import type { Memory, Mind, Relation, Relations, ThingId, ThingSnapshot, WorldView } from './types.js';
+import type { Clock, Memory, Mind, Relation, Relations, ThingId, ThingSnapshot } from './types.js';
 import { HOUR, KIND } from './fruit.js';
 
 const attr = (t: ThingSnapshot | undefined, a: string): number => {
@@ -20,6 +20,11 @@ const attr = (t: ThingSnapshot | undefined, a: string): number => {
 };
 const name = (t: ThingSnapshot, a: string): string => (typeof t.attr[a] === 'string' ? (t.attr[a] as string) : '');
 const num = (e: Relation | undefined, k: string, d: number): number => (typeof e?.[k] === 'number' ? (e[k] as number) : d);
+/** 自分の位置から、心象の項目に写った位置までの距離。位置が写っていなければ無限。 */
+const distanceTo = (self: ThingSnapshot, entry: Relation): number => {
+  const [x, y, ex, ey] = [self.state['x'], self.state['y'], entry['x'], entry['y']];
+  return typeof x === 'number' && typeof y === 'number' && typeof ex === 'number' && typeof ey === 'number' ? Math.hypot(x - ex, y - ey) : Number.POSITIVE_INFINITY;
+};
 /** 札の数。札が無ければ d（個性の値の既定）。 */
 const opt = (t: ThingSnapshot, a: string, d: number): number => (typeof t.attr[a] === 'number' ? (t.attr[a] as number) : d);
 
@@ -359,9 +364,10 @@ export function createModelSystem(sets: Record<string, ModelSet>, assignerTable:
    * 記憶の形成（源一つ）: 観測者が源の手の届く所にいるとき、その源と、モデルたちの項目を書き直す。
    * 着いた刻み（前の刻みに近くにいなかった）に、信念の区間 b の項たちと観察から、割り当てが新しい項を決める。訪れた数 visits を数える。
    * 近くにいる間は、最後に見た数 lastCount と時刻 lastAt を書き続ける（去るときに残っていた数が、直近の観察になる）。
+   * 手の届く所にいるかは、心象に写った源の位置と自分の位置から決める（世界の真実の距離は読まない）。
    */
-  const formSource = (observer: ThingSnapshot, set: ModelSet, about: ThingId, entry: Relation, b: number, w: WorldView, dt: number): Relations | null => {
-    if (!set.isSource(entry) || w.distance(observer.id, about) > attr(observer, 'reach')) return null;
+  const formSource = (observer: ThingSnapshot, set: ModelSet, about: ThingId, entry: Relation, b: number, w: Clock, dt: number): Relations | null => {
+    if (!set.isSource(entry) || distanceTo(observer, entry) > attr(observer, 'reach')) return null;
     const now = w.now;
     const count = set.observe(observer.rel, about);
     const fields: Relation = { visitAt: now, lastCount: count, lastAt: now };

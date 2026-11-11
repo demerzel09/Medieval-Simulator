@@ -20,7 +20,7 @@
 // 意図を写された物（他の人）とその手の物は、行き先・文脈・付いている先の見込みから外す（人から採る、人のそばを文脈と取り違えるのを避ける）。
 // 数値はすべて仮の比較条件であり、校正値ではない。
 
-import type { Memory, Mind, Relation, Relations, Sense, ThingId, ThingSnapshot, WorldView } from './types.js';
+import type { Memory, Mind, Relation, Relations, Sense, ThingId, ThingSnapshot } from './types.js';
 import { HOUR, exploreSpiral, sight } from './fruit.js';
 
 const attr = (t: ThingSnapshot, a: string, d = 0): number => (typeof t.attr[a] === 'number' ? (t.attr[a] as number) : d);

@@ -4,9 +4,11 @@
 //   情報層: 知覚 → 記憶 → 心。感覚が心象を世界から写し直し、記憶の規則（認識の一歩）が心象を書き直し、心が心象だけから意図を選ぶ。
 //           意図は状態として次の刻みの法則に読まれ、世界が変わり、また知覚される。
 // 値を書く経路は apply だけで、属性には書く経路が無い。法則・感覚・記憶・心は答えを返すだけで、何も書かない。
-// 世界の進行は事物の種類の名も資源の名も知らない。死亡も法則（自分自身との組）が返す効果である。
+// 世界の進行は事物の種類の名も資源の名も知らない。名で知っているのは types.ts の予約語 CORE（位置・付属・生死・意図・量・心の種類）だけ。
+// 死亡も法則（自分自身との組）が返す効果である。
 // このファイルの並び: 組み立て → 進行（run・tick）→ 物理層の三段 → 情報層の三段 → 書く経路 → 読む窓 → 録画と再生 → 検査。
 
+import { ALIVE, CORE, DEAD, NO_INTENT } from './types.js';
 import type { Attrs, Effect, InfoEffect, Law, LedgerEntry, Memory, Mind, Relation, Relations, Resources, Scalar, Sense, State, ThingDef, ThingId, ThingSnapshot, WorldState, WorldView } from './types.js';
 import { resolve, scaleEffect, type Bundle, type Holdings } from './resolve.js';
 
@@ -61,7 +63,7 @@ export class World implements WorldView {
   private readonly holdings: Holdings = {
     has: (id) => this.things.has(id),
     amount: (id, res) => this.resOf(id, res),
-    quantity: (id) => this.things.get(id)?.res['quantity'],
+    quantity: (id) => this.things.get(id)?.res[CORE.quantity],
   };
   readonly ledger: LedgerEntry[] = [];
   /** 計測: 調べた組の数（n²）、影響範囲にあった組の数、法則を当てた回数、要求の束の数、縮めた束の数、観測を試みた組の数。 */
@@ -96,8 +98,7 @@ export class World implements WorldView {
    */
   addThing(id: ThingId, kind: string, parts: ThingParts): void {
     if (this.things.has(id)) throw new Error(`duplicate thing ${id}`);
-    const numbered = /^(.*)#(\d+)$/.exec(id);
-    if (numbered) this.spawnSeq.set(numbered[1]!, Math.max(this.spawnSeq.get(numbered[1]!) ?? 0, Number(numbered[2])));
+    this.noteNumbered(id);
     this.things.set(id, {
       id,
       kind,
@@ -120,11 +121,22 @@ export class World implements WorldView {
     });
   }
 
-  /** 生成する事物の id を、生む側ごとに決定的に採番する。組を数える順に依らない。 */
-  nextSpawnId(prefix: string): ThingId {
-    const n = (this.spawnSeq.get(prefix) ?? 0) + 1;
-    this.spawnSeq.set(prefix, n);
-    return `${prefix}#${n}`;
+  /** 場面の構築で、初期の事物の id を系列ごとに採番する（seed に渡す）。走っている間の採番は世界が適用のときに行い、法則はしない。 */
+  nextSpawnId(series: string): ThingId {
+    const id = this.peekSpawnId(series);
+    this.noteNumbered(id);
+    return id;
+  }
+
+  /** 系列の次の id。採番済みの番号は、生まれた（置かれた）事物の id だけから決まるので、記録から再生した世界でも同じになる。 */
+  private peekSpawnId(series: string): ThingId {
+    return `${series}#${(this.spawnSeq.get(series) ?? 0) + 1}`;
+  }
+
+  /** id が「系列#番号」の形なら、その系列をその番号まで採番済みにする。 */
+  private noteNumbered(id: ThingId): void {
+    const numbered = /^(.*)#(\d+)$/.exec(id);
+    if (numbered) this.spawnSeq.set(numbered[1]!, Math.max(this.spawnSeq.get(numbered[1]!) ?? 0, Number(numbered[2])));
   }
 
   /** 初期状態を作る。場面の構築時だけに使い、記録に残す。 */
@@ -161,7 +173,7 @@ export class World implements WorldView {
 
   /** 札 mind の名の心を作って付ける。登録されていない種類なら付かない（再生の世界は心を登録しない）。 */
   private attachMind(id: ThingId): void {
-    const name = this.things.get(id)!.attr['mind'];
+    const name = this.things.get(id)!.attr[CORE.mind];
     const make = typeof name === 'string' ? this.mindKinds.get(name) : undefined;
     if (make) this.minds.set(id, make());
   }
@@ -270,17 +282,29 @@ export class World implements WorldView {
   }
 
   /** 一つの流れを書き、組の外に触れていないかを確かめ、記録する。 */
-  private applyFlow(bundle: Bundle, effect: Effect): void {
+  private applyFlow(bundle: Bundle, requested: Effect): void {
+    const effect = this.numbered(requested);
     this.touched = new Set();
     const applied = this.apply(effect);
     this.assertWithinPair(bundle.law, bundle.a, bundle.b, effect);
     if (applied !== 0 && effect.kind !== 'use') this.ledger.push({ at: this.now, law: bundle.law.id, a: bundle.a, b: bundle.b, effect, applied });
   }
 
+  /**
+   * 生成の要求に id を付ける。法則は系列の名だけを渡し、世界がここで採番する（適用は正規の順なので、組を数える順に依らない）。
+   * 記録には id の付いた形が残り、再生はそれをそのまま適用する。
+   */
+  private numbered(effect: Effect): Effect {
+    if (effect.kind !== 'spawn' || effect.id !== undefined) return effect;
+    if (effect.series === undefined) throw new Error(`spawn needs an id or a series: ${JSON.stringify(effect)}`);
+    const id = this.peekSpawnId(effect.series);
+    return Object.fromEntries(Object.entries(effect).map(([k, v]) => (k === 'series' ? ['id', id] : [k, v]))) as Effect;
+  }
+
   /** 法則の効果が触れた事物は、組の二つと、その組から生まれた事物だけでなければならない。 */
   private assertWithinPair(law: Law, a: ThingId, b: ThingId, effect: Effect): void {
     const allowed = new Set([a, b]);
-    if (effect.kind === 'spawn') allowed.add(effect.id);
+    if (effect.kind === 'spawn' && effect.id !== undefined) allowed.add(effect.id);
     for (const id of this.touched) {
       if (!allowed.has(id)) throw new Error(`law ${law.id} touched ${id} outside pair (${a}, ${b}): ${JSON.stringify(effect)}`);
     }
@@ -292,7 +316,7 @@ export class World implements WorldView {
     const ids = this.sortedIds();
     for (const id of ids) {
       const p = this.things.get(id)!;
-      if (p.state['alive'] !== 'yes') continue;
+      if (p.state[CORE.alive] !== ALIVE) continue;
       const observer = snapshot(p);
       const before: Relations = { ...p.rel };
       const seen = this.observeOthers(observer, before, ids);
@@ -340,7 +364,7 @@ export class World implements WorldView {
     if (!this.memories.length) return;
     for (const id of this.sortedIds()) {
       const p = this.things.get(id)!;
-      if (p.state['alive'] !== 'yes') continue;
+      if (p.state[CORE.alive] !== ALIVE) continue;
       for (const [key, fields] of this.recall(snapshot(p))) this.apply({ kind: 'remember', observer: id, key, fields });
     }
   }
@@ -348,14 +372,16 @@ export class World implements WorldView {
   /** 観測者の写しに、登録した記憶を当てた答え（項目の名と、重ねる値）の列。 */
   private recall(perceived: ThingSnapshot): [string, Relation][] {
     const updates: [string, Relation][] = [];
+    // 記憶に渡すのは時刻だけ。世界の真実は、知覚が心象に写した分しか届かない。
+    const clock = { now: this.now };
     for (const memory of this.memories) {
       if (memory.recognize) {
-        const out = memory.recognize(perceived, this, this.dt);
+        const out = memory.recognize(perceived, clock, this.dt);
         if (out) updates.push(...Object.entries(out));
       }
       if (!memory.learn) continue;
       for (const [about, entry] of Object.entries(perceived.rel)) {
-        const out = memory.learn(perceived, about, entry, this, this.dt);
+        const out = memory.learn(perceived, about, entry, clock, this.dt);
         if (out) updates.push(...Object.entries(out));
       }
     }
@@ -367,7 +393,7 @@ export class World implements WorldView {
   private decide(): void {
     for (const [person, mind] of [...this.minds.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
       const self = this.thing(person);
-      if (!self || self.state['alive'] !== 'yes') continue;
+      if (!self || self.state[CORE.alive] !== ALIVE) continue;
       const intent = mind.decide(self, this.now);
       if (intent && changesIntent(self, intent)) this.applyIntent(person, intent);
     }
@@ -407,18 +433,19 @@ export class World implements WorldView {
       }
       case 'reassign': {
         const t = this.things.get(e.thing);
-        if (!t || t.state['attachedTo'] !== e.from || !this.things.has(e.to)) return 0; // 既に別の相手へ移っていれば何も起きない
-        this.setState(e.thing, 'attachedTo', e.to);
+        if (!t || t.state[CORE.attachedTo] !== e.from || !this.things.has(e.to)) return 0; // 既に別の相手へ移っていれば何も起きない
+        this.setState(e.thing, CORE.attachedTo, e.to);
         return 1;
       }
       case 'spawn': {
-        if (this.things.has(e.id)) return 0;
+        if (e.id === undefined || this.things.has(e.id)) return 0;
         const have = this.resOf(e.from, e.fromRes);
         if (have < e.amount) return 0;
         const d = this.def(e.def);
         this.setRes(e.from, e.fromRes, have - e.amount);
         // 属性は定義の値に、効果が渡す値（親から受け継ぐ値など）を重ねる。生まれた後は凍結。
-        this.things.set(e.id, { id: e.id, kind: e.def, attr: Object.freeze({ ...d.attr, ...(e.attr ?? {}) }), state: { ...d.state, ...(e.state ?? {}) }, rel: { ...d.rel }, res: { ...d.res, quantity: e.amount } });
+        this.things.set(e.id, { id: e.id, kind: e.def, attr: Object.freeze({ ...d.attr, ...(e.attr ?? {}) }), state: { ...d.state, ...(e.state ?? {}) }, rel: { ...d.rel }, res: { ...d.res, [CORE.quantity]: e.amount } });
+        this.noteNumbered(e.id);
         this.touched.add(e.id);
         this.attachMind(e.id);
         return e.amount;
@@ -426,7 +453,7 @@ export class World implements WorldView {
       case 'despawn': {
         const t = this.things.get(e.thing);
         if (!t) return 0;
-        const amount = t.res['quantity'] ?? 0;
+        const amount = t.res[CORE.quantity] ?? 0;
         const loss = amount - e.produced;
         if (loss < -1e-9) throw new Error(`despawn produces more than the thing holds: ${JSON.stringify(e)}`);
         this.setRes(e.to, e.toRes, this.resOf(e.to, e.toRes) + e.produced);
@@ -438,13 +465,13 @@ export class World implements WorldView {
       }
       case 'move': {
         const t = this.things.get(e.thing);
-        if (!t || typeof t.state['x'] !== 'number' || typeof t.state['y'] !== 'number') return 0;
+        if (!t || typeof t.state[CORE.x] !== 'number' || typeof t.state[CORE.y] !== 'number') return 0;
         const have = this.resOf(e.costFrom, e.costRes);
         const cost = Math.min(e.cost, have);
         const ratio = e.cost > 0 ? cost / e.cost : 1;
         if (ratio <= 0) return 0;
-        this.setState(e.thing, 'x', (t.state['x'] as number) + e.dx * ratio);
-        this.setState(e.thing, 'y', (t.state['y'] as number) + e.dy * ratio);
+        this.setState(e.thing, CORE.x, (t.state[CORE.x] as number) + e.dx * ratio);
+        this.setState(e.thing, CORE.y, (t.state[CORE.y] as number) + e.dy * ratio);
         if (cost > 0) {
           this.setRes(e.costFrom, e.costRes, have - cost);
           this.setRes(e.costTo, e.costRes, this.resOf(e.costTo, e.costRes) + cost);
@@ -461,9 +488,9 @@ export class World implements WorldView {
       }
       case 'die': {
         const t = this.things.get(e.thing);
-        if (!t || t.state['alive'] !== 'yes') return 0;
-        this.setState(e.thing, 'alive', 'no');
-        this.setState(e.thing, 'intent', 'none');
+        if (!t || t.state[CORE.alive] !== ALIVE) return 0;
+        this.setState(e.thing, CORE.alive, DEAD);
+        this.setState(e.thing, CORE.intent, NO_INTENT);
         return 1;
       }
       // -- 情報層の効果（知覚・記憶・心）--
@@ -499,10 +526,10 @@ export class World implements WorldView {
       }
       case 'intend': {
         if (!this.things.has(e.person)) return 0;
-        this.setState(e.person, 'intent', e.intent);
-        this.setState(e.person, 'target', e.target ?? '');
-        this.setState(e.person, 'targetX', e.targetX ?? 0);
-        this.setState(e.person, 'targetY', e.targetY ?? 0);
+        this.setState(e.person, CORE.intent, e.intent);
+        this.setState(e.person, CORE.target, e.target ?? '');
+        this.setState(e.person, CORE.targetX, e.targetX ?? 0);
+        this.setState(e.person, CORE.targetY, e.targetY ?? 0);
         return 1;
       }
     }
@@ -549,13 +576,13 @@ export class World implements WorldView {
   positionOf(id: ThingId): { x: number; y: number } | undefined {
     let cur = this.things.get(id);
     for (let hops = 0; cur && hops < 8; hops++) {
-      const at = cur.state['attachedTo'];
+      const at = cur.state[CORE.attachedTo];
       if (typeof at === 'string' && at !== '' && this.things.has(at)) {
         cur = this.things.get(at);
         continue;
       }
-      const x = cur.state['x'];
-      const y = cur.state['y'];
+      const x = cur.state[CORE.x];
+      const y = cur.state[CORE.y];
       return typeof x === 'number' && typeof y === 'number' ? { x, y } : undefined;
     }
     return undefined;
@@ -568,25 +595,8 @@ export class World implements WorldView {
     return Math.hypot(p.x - q.x, p.y - q.y);
   }
 
-  /**
-   * 範囲の種類。すべて属性で決まる。
-   * sight: 観測者の視界（sight）と対象の見える範囲（visibility）の小さい方の内側。
-   * reach: 観測者の手の届く範囲（reach）の内側。
-   * smell: 観測者の嗅覚（smell）と対象の匂う範囲（odor）の小さい方の内側。
-   */
-  inRange(kind: 'sight' | 'reach' | 'smell', subject: ThingId, object: ThingId): boolean {
-    const s = this.things.get(subject);
-    const o = this.things.get(object);
-    if (!s || !o) return false;
-    const d = this.distance(subject, object);
-    switch (kind) {
-      case 'sight':
-        return d <= Math.min(this.attrNum(s, 'sight'), this.attrNum(o, 'visibility'));
-      case 'reach':
-        return d <= this.attrNum(s, 'reach');
-      case 'smell':
-        return d <= Math.min(this.attrNum(s, 'smell'), this.attrNum(o, 'odor'));
-    }
+  attached(holder: ThingId): ThingSnapshot[] {
+    return this.query((t) => t.state[CORE.attachedTo] === holder);
   }
 
   private sortedIds(): ThingId[] {
@@ -677,9 +687,9 @@ export class World implements WorldView {
 /** 心の選んだ意図が、いまの意図（意図・相手・行き先）と違うか。 */
 function changesIntent(self: ThingSnapshot, intent: NonNullable<ReturnType<Mind['decide']>>): boolean {
   return (
-    self.state['intent'] !== intent.intent ||
-    self.state['target'] !== (intent.target ?? '') ||
-    self.state['targetX'] !== (intent.targetX ?? 0) ||
-    self.state['targetY'] !== (intent.targetY ?? 0)
+    self.state[CORE.intent] !== intent.intent ||
+    self.state[CORE.target] !== (intent.target ?? '') ||
+    self.state[CORE.targetX] !== (intent.targetX ?? 0) ||
+    self.state[CORE.targetY] !== (intent.targetY ?? 0)
   );
 }

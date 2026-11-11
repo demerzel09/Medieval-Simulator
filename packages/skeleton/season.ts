@@ -154,7 +154,7 @@ export const sow: Law = {
       const x = stateNum(b, 'x') + r * Math.cos(angle);
       const y = stateNum(b, 'y') + r * Math.sin(angle);
       if (!free(x, y)) continue;
-      return [{ kind: 'spawn', id: (w as World).nextSpawnId(b.id), def: b.kind, attr: { ...b.attr }, state: { x, y, bornAt: w.now + dt }, from: a.id, fromRes: 'fruitStock', amount: 1 }];
+      return [{ kind: 'spawn', series: b.id, def: b.kind, attr: { ...b.attr }, state: { x, y, bornAt: w.now + dt }, from: a.id, fromRes: 'fruitStock', amount: 1 }];
     }
     return [];
   },

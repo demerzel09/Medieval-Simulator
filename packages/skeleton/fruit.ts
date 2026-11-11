@@ -37,7 +37,7 @@ const stateNum = (t: ThingSnapshot | undefined, s: string): number => {
 /** 生きて行為する事物。状態 alive を持ち、yes であること。 */
 const alive = (t: ThingSnapshot | undefined): boolean => state(t, 'alive') === 'yes';
 /** 食べられる物（札 edible）で、holder に付いているもの。 */
-export const edibleOn = (w: WorldView, holder: ThingId) => w.query((t) => has(t, 'edible') && state(t, 'attachedTo') === holder);
+export const edibleOn = (w: WorldView, holder: ThingId) => w.attached(holder).filter((t) => has(t, 'edible'));
 
 // ---- 種類の定義（データ）。札と仕様、初期の状態と資源。振る舞いは持たない ----
 
@@ -147,11 +147,11 @@ export const ripen: Law = {
     const effects: Effect[] = [{ kind: 'transfer', res: 'growth', from: a.id, to: b.id, amount: rate * dt }];
     // 刻みの始めにたまっている育ちで生むかを決める。この刻みの流入は次の刻みに効く（同期更新）。
     // 上限は付いている物すべてで数える（食べられる物だけで数えると、穀物のように食べられない物を生む畑は上限なく生む）。
-    const room = Math.max(0, attr(b, 'cap') - w.query((t) => state(t, 'attachedTo') === b.id).length);
+    const room = Math.max(0, attr(b, 'cap') - w.attached(b.id).length);
     const whole = Math.min(Math.floor(res(b, 'growth') + 1e-9), room);
     for (let i = 0; i < whole; i++) {
       effects.push({ kind: 'convert', from: b.id, fromRes: 'growth', amount: 1, to: a.id, toRes: 'growthSpent', produced: 1, lossTo: a.id, lossRes: 'growthSpent' });
-      effects.push({ kind: 'spawn', id: (w as World).nextSpawnId(`${b.id}/${b.attr['bears'] as string}`), def: b.attr['bears'] as string, state: { attachedTo: b.id }, from: a.id, fromRes: 'fruitStock', amount: 1 });
+      effects.push({ kind: 'spawn', series: `${b.id}/${b.attr['bears'] as string}`, def: b.attr['bears'] as string, state: { attachedTo: b.id }, from: a.id, fromRes: 'fruitStock', amount: 1 });
     }
     return effects;
   },
@@ -190,7 +190,7 @@ export const walk: Law = {
 
 /** 人 a が提供できる有効な力: 握る力に、付けている道具の切る力を足したもの。 */
 export const forceOf = (a: ThingSnapshot, w: WorldView): number =>
-  attr(a, 'grip') + w.query((t) => has(t, 'cuts') && state(t, 'attachedTo') === a.id).reduce((s, t) => s + attr(t, 'cuts'), 0);
+  attr(a, 'grip') + w.attached(a.id).reduce((s, t) => s + attr(t, 'cuts'), 0);
 
 /** 付け替えの要求。人 a が、from に付いた物 b を to へ付け替える。物と行き先が手の届く範囲にあること。一刻みの数は能力 × Δt。要求には提供した力を載せる。 */
 const handOver = (a: ThingSnapshot, b: ThingSnapshot, from: ThingId, to: ThingId, dt: number, w: WorldView): Effect[] => {
@@ -311,7 +311,7 @@ export const sight: Sense = {
   version: 'kinds-1',
   observe: (observer, object, w) => {
     if (!has(observer, 'sight') || !w.positionOf(object.id)) return null;
-    if (state(object, 'attachedTo') === observer.id || w.inRange('sight', observer.id, object.id)) return SEEN_FIELDS;
+    if (state(object, 'attachedTo') === observer.id || w.distance(observer.id, object.id) <= Math.min(attr(observer, 'sight'), attr(object, 'visibility'))) return SEEN_FIELDS;
     return null;
   },
   expected: (observer, remembered, w) => {
