@@ -507,10 +507,15 @@ export const prioritySelector: Selector = {
 
 /** 組み合わせの心: 札 rules の規則の組と、札 selector の選び方（無ければ優先の順）で意図を選ぶ。記憶は持たない（心象と状態を読むだけ）。 */
 export class ModularMind implements Mind {
+  /** 版は枠組みの版に、持っている規則の組と選び方の名と版を添えたもの（どれかが変われば版も変わる）。 */
+  readonly version: string;
   constructor(
     private readonly ruleSets: Record<string, RuleSet<any>>,
     private readonly selectors: Record<string, Selector> = { priority: prioritySelector },
-  ) {}
+  ) {
+    const parts = (xs: Record<string, { id: string; version: string }>) => Object.entries(xs).sort(([a], [b]) => (a < b ? -1 : 1)).map(([tag, x]) => `${tag}=${x.id}@${x.version}`);
+    this.version = `modular-1[${[...parts(ruleSets), ...parts(selectors)].join(';')}]`;
+  }
   decide(self: ThingSnapshot, now: number): Intent | undefined {
     const set = partOf(self, 'rules', this.ruleSets, undefined);
     if (!set) return undefined;

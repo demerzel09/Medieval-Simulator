@@ -48,14 +48,17 @@ export interface ScenarioConfig {
   things: PlacedThing[];
 }
 
-/** 記録に残す、使った部品の名と版。 */
+/** 記録に残す、使った部品の名と版。心は登録した種類の名（札 mind の値）と、その実装の版。 */
 export interface Registry {
   modules: string[];
   laws: { id: string; version: string }[];
   senses: { id: string; version: string }[];
   memories: { id: string; version: string }[];
-  minds: string[];
+  minds: { id: string; version: string }[];
 }
+
+/** 版を残していなかった旧形式（skeleton-recording/1）の記録の、心の版。比べるときは名だけを見る。 */
+export const UNRECORDED = 'unrecorded';
 
 const modulesOf = (config: ScenarioConfig): Module[] =>
   config.modules.map((name) => {
@@ -72,7 +75,7 @@ export function registryOf(config: ScenarioConfig): Registry {
     laws: ms.flatMap((m) => m.laws.map((l) => ({ id: l.id, version: l.version }))),
     senses: ms.flatMap((m) => m.senses.map((s) => ({ id: s.id, version: s.version }))),
     memories: ms.flatMap((m) => m.memories.map((s) => ({ id: s.id, version: s.version }))),
-    minds: ms.flatMap((m) => Object.keys(m.minds)),
+    minds: ms.flatMap((m) => Object.entries(m.minds).map(([id, make]) => ({ id, version: make().version }))),
   };
 }
 
@@ -119,11 +122,16 @@ export function buildFromConfig(config: ScenarioConfig): World {
 const stepOf = (config: ScenarioConfig) => config.world?.dt ?? DT;
 const untilOf = (config: ScenarioConfig, days?: number) => (days ?? config.world?.days ?? 30) * DAY;
 
-/** 記録のファイル。設定、使った部品の名と版、初期状態、記録、最後の状態の要約。 */
+/**
+ * 記録のファイル。設定、使った部品の名と版、走らせ始めたときに人物に付いていた心、初期状態、記録、最後の状態の要約。
+ * 途中で生まれる・加わる人物の心は、その定義の札 mind と registry.minds の版で決まる（付かなければ走らせる途中で止まる）。
+ */
 export interface Recording {
-  format: 'skeleton-recording/1';
+  format: 'skeleton-recording/2';
   scenario: ScenarioConfig;
   registry: Registry;
+  /** 走らせ始めたときに心が付いていた事物 → 心の種類の名と版。旧形式の記録には無い。 */
+  assigned?: Record<ThingId, { mind: string; version: string }>;
   dt: number;
   until: number;
   initial: WorldState;
@@ -155,6 +163,7 @@ export function finalOf(w: World): Recording['final'] {
 export function runConfig(config: ScenarioConfig, days?: number, onDay?: (now: number, until: number) => void): { world: World; recording: Recording } {
   const w = buildFromConfig(config);
   const initial = w.save();
+  const assigned = w.assignedMinds();
   const dt = stepOf(config);
   const until = untilOf(config, days);
   for (let t = Math.min(DAY, until); ; t = Math.min(t + DAY, until)) {
@@ -162,18 +171,32 @@ export function runConfig(config: ScenarioConfig, days?: number, onDay?: (now: n
     onDay?.(w.now, until);
     if (t >= until) break;
   }
-  return { world: w, recording: { format: 'skeleton-recording/1', scenario: config, registry: registryOf(config), dt, until, initial, ledger: w.ledger.slice(), final: finalOf(w) } };
+  return { world: w, recording: { format: 'skeleton-recording/2', scenario: config, registry: registryOf(config), assigned, dt, until, initial, ledger: w.ledger.slice(), final: finalOf(w) } };
 }
 
 /** 設定から走らせて記録する。 */
 export const record = (config: ScenarioConfig, days?: number): Recording => runConfig(config, days).recording;
 
-/** 記録の部品の版が、いまのコードの版と同じか。違う名を返す（空なら同じ）。 */
+/**
+ * 読み込んだ記録を、いまの形式にそろえる。旧形式（skeleton-recording/1）は心の版を残していないので、版を UNRECORDED とし、
+ * 走らせ始めたときの心の割り当て（assigned）も無いままにする。再生は記録の意図を使うので、心の版が無くてもできる。
+ */
+export function readRecording(value: unknown): Recording {
+  const raw = value as { format?: unknown; registry?: { minds?: unknown[] } };
+  if (raw.format === 'skeleton-recording/2') return value as Recording;
+  if (raw.format !== 'skeleton-recording/1') throw new Error(`unknown recording format ${String(raw.format)}`);
+  const old = value as Omit<Recording, 'format' | 'registry'> & { registry: Omit<Registry, 'minds'> & { minds: string[] } };
+  return { ...old, format: 'skeleton-recording/2', registry: { ...old.registry, minds: old.registry.minds.map((id) => ({ id, version: UNRECORDED })) } };
+}
+
+/** 記録の部品の版が、いまのコードの版と同じか。違う名を返す（空なら同じ）。心の版を残していない旧形式の記録は、心の名だけを比べる。 */
 export function registryMismatch(rec: Recording): string[] {
   const now = registryOf(rec.scenario);
   const key = (xs: { id: string; version: string }[]) => xs.map((x) => `${x.id}@${x.version}`);
-  const want = new Set([...key(rec.registry.laws), ...key(rec.registry.senses), ...key(rec.registry.memories)]);
-  const have = new Set([...key(now.laws), ...key(now.senses), ...key(now.memories)]);
+  const unrecorded = new Set(rec.registry.minds.filter((m) => m.version === UNRECORDED).map((m) => m.id));
+  const mindKey = (xs: { id: string; version: string }[]) => xs.map((x) => (unrecorded.has(x.id) ? x.id : `${x.id}@${x.version}`));
+  const want = new Set([...key(rec.registry.laws), ...key(rec.registry.senses), ...key(rec.registry.memories), ...mindKey(rec.registry.minds)]);
+  const have = new Set([...key(now.laws), ...key(now.senses), ...key(now.memories), ...mindKey(now.minds)]);
   return [...[...want].filter((x) => !have.has(x)).map((x) => `recorded ${x}`), ...[...have].filter((x) => !want.has(x)).map((x) => `current ${x}`)];
 }
 

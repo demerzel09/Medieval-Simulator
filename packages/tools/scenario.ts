@@ -1,13 +1,15 @@
 // 設定のファイルから世界を走らせ、記録のファイルに残し、記録から再現できるかを確かめる。
 // 使い方: npm run scenario -- run scenarios/season-forest.json [--days 日] [--record 出力.json.gz]
-//           設定から走らせ、記録の内訳と、心を持つ物の生死を出す。--record で記録のファイル（設定・部品の名と版・初期状態・記録・最後の要約）を書く。
+//           設定から走らせ、付いた心の名と版、記録の内訳、心を持つ物の生死を出す。--record で記録のファイル（設定・部品の名と版・付いた心・初期状態・記録・最後の要約）を書く。
+//           札 mind に登録されていない心の名を持つ物があれば、最初の刻みの前に止まる。
 //         npm run scenario -- verify 記録.json.gz
-//           部品の版がいまのコードと同じか、記録から再生して最後の状態と記録が同じか、設定から走らせ直して記録が同じかを確かめる。
+//           部品（法則・感覚・記憶・心）の版がいまのコードと同じか、記録から再生して最後の状態と記録が同じか、設定から走らせ直して記録が同じかを確かめる。
+//           心の版を残していない旧形式（skeleton-recording/1）の記録は、心の名だけを比べる。
 //         npm run scenario -- export 場面の名 > scenarios/名.json
 //           構築関数で作った場面を、設定のファイルに書き出す（fruit-one・fruit-two・placed-village・grain-naive・grain-knows・season-orchard・season-forest）。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { buildFromConfig, buildFruitScenario, buildGrainScenario, buildPlacedScenario, buildSeasonScenario, exportConfig, finalOf, registryMismatch, replayRecording, runConfig, DAY } from '../skeleton/index.js';
+import { buildFromConfig, buildFruitScenario, buildGrainScenario, buildPlacedScenario, buildSeasonScenario, exportConfig, finalOf, readRecording, registryMismatch, replayRecording, runConfig, DAY, UNRECORDED } from '../skeleton/index.js';
 import type { Recording, ScenarioConfig, World } from '../skeleton/index.js';
 
 const [command, target, ...rest] = process.argv.slice(2);
@@ -56,38 +58,46 @@ function summary(w: World) {
   return { counts, lives };
 }
 
-if (command === 'run' && target) {
-  const config = readJson<ScenarioConfig>(target);
-  const days = valueOf('days') !== undefined ? Number(valueOf('days')) : undefined;
-  const started = performance.now();
-  const { world: end, recording: rec } = runConfig(config, days);
-  const elapsed = performance.now() - started;
-  const { counts, lives } = summary(end);
-  console.log(`# ${config.name ?? target}: ${config.description ?? ''}`);
-  console.log(`days ${rec.until / DAY}, dt ${rec.dt} min, things at end ${rec.final.things}, ledger ${rec.final.ledger}, elapsed ${elapsed.toFixed(0)} ms`);
-  console.log(`ledger: ${JSON.stringify(counts)}`);
-  for (const l of lives) console.log(l);
-  const out = valueOf('record');
-  if (out) {
-    const text = JSON.stringify(rec);
-    writeFileSync(out, out.endsWith('.gz') ? gzipSync(text) : text);
-    console.log(`recorded ${out} (${(text.length / 1e6).toFixed(1)} MB as JSON)`);
+// 設定や記録の誤り（登録されていない心の名など）は、スタックではなく一行で知らせる。
+try {
+  if (command === 'run' && target) {
+    const config = readJson<ScenarioConfig>(target);
+    const days = valueOf('days') !== undefined ? Number(valueOf('days')) : undefined;
+    const started = performance.now();
+    const { world: end, recording: rec } = runConfig(config, days);
+    const elapsed = performance.now() - started;
+    const { counts, lives } = summary(end);
+    console.log(`# ${config.name ?? target}: ${config.description ?? ''}`);
+    console.log(`days ${rec.until / DAY}, dt ${rec.dt} min, things at end ${rec.final.things}, ledger ${rec.final.ledger}, elapsed ${elapsed.toFixed(0)} ms`);
+    console.log(`minds: ${Object.entries(rec.assigned ?? {}).map(([id, m]) => `${id} ${m.mind}@${m.version}`).join(', ') || 'none'}`);
+    console.log(`ledger: ${JSON.stringify(counts)}`);
+    for (const l of lives) console.log(l);
+    const out = valueOf('record');
+    if (out) {
+      const text = JSON.stringify(rec);
+      writeFileSync(out, out.endsWith('.gz') ? gzipSync(text) : text);
+      console.log(`recorded ${out} (${(text.length / 1e6).toFixed(1)} MB as JSON)`);
+    }
+  } else if (command === 'verify' && target) {
+    const rec = readRecording(readJson<unknown>(target));
+    const mismatch = registryMismatch(rec);
+    const mindVersions = rec.registry.minds.some((m) => m.version === UNRECORDED) ? 'mind names only (versions not recorded in this older recording)' : 'mind versions';
+    console.log(mismatch.length ? `registry differs: ${mismatch.join(', ')}` : `registry: same laws, senses, memories and ${mindVersions}`);
+    const replayed = finalOf(replayRecording(rec));
+    const same = (a: Recording['final'], b: Recording['final']) => a.thingsHash === b.thingsHash && a.ledgerHash === b.ledgerHash;
+    console.log(`replay from the recording: ${same(replayed, rec.final) ? 'state and ledger identical' : `DIFFERENT ${JSON.stringify(replayed)} vs ${JSON.stringify(rec.final)}`}`);
+    const rerun = buildFromConfig(rec.scenario);
+    rerun.run(rec.until, rec.dt);
+    console.log(`rerun from the scenario: ${same(finalOf(rerun), rec.final) ? 'state and ledger identical' : 'DIFFERENT'}`);
+    if (mismatch.length || !same(replayed, rec.final) || !same(finalOf(rerun), rec.final)) process.exit(1);
+  } else if (command === 'export' && target && scenes[target]) {
+    const { world, base } = scenes[target]!();
+    process.stdout.write(JSON.stringify(exportConfig(world, base), null, 2) + '\n');
+  } else {
+    console.error(`usage: run <scenario.json> [--days N] [--record out.json.gz] | verify <recording.json.gz> | export <${Object.keys(scenes).join(' | ')}>`);
+    process.exit(1);
   }
-} else if (command === 'verify' && target) {
-  const rec = readJson<Recording>(target);
-  const mismatch = registryMismatch(rec);
-  console.log(mismatch.length ? `registry differs: ${mismatch.join(', ')}` : 'registry: same laws, senses and memories (names and versions)');
-  const replayed = finalOf(replayRecording(rec));
-  const same = (a: Recording['final'], b: Recording['final']) => a.thingsHash === b.thingsHash && a.ledgerHash === b.ledgerHash;
-  console.log(`replay from the recording: ${same(replayed, rec.final) ? 'state and ledger identical' : `DIFFERENT ${JSON.stringify(replayed)} vs ${JSON.stringify(rec.final)}`}`);
-  const rerun = buildFromConfig(rec.scenario);
-  rerun.run(rec.until, rec.dt);
-  console.log(`rerun from the scenario: ${same(finalOf(rerun), rec.final) ? 'state and ledger identical' : 'DIFFERENT'}`);
-  if (mismatch.length || !same(replayed, rec.final) || !same(finalOf(rerun), rec.final)) process.exit(1);
-} else if (command === 'export' && target && scenes[target]) {
-  const { world, base } = scenes[target]!();
-  process.stdout.write(JSON.stringify(exportConfig(world, base), null, 2) + '\n');
-} else {
-  console.error(`usage: run <scenario.json> [--days N] [--record out.json.gz] | verify <recording.json.gz> | export <${Object.keys(scenes).join(' | ')}>`);
+} catch (e) {
+  console.error(`error: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(1);
 }

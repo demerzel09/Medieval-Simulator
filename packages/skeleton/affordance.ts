@@ -842,6 +842,7 @@ function bestOff(self: ThingSnapshot, now: number): { x: number; y: number } | u
  *   どれも 0 なら、来た所を中心に渦巻きに探す。
  */
 export class AffordanceMind implements Mind {
+  readonly version = 'affordance-1';
   decide(self: ThingSnapshot, now: number) {
     const opts = readOptions(self.rel);
     const nutrition = self.res['nutrition'] ?? 0;

@@ -2,7 +2,7 @@
 // 骨格の記録の画面。v24・v25 の画面（village-debug）と同じ配置と見た目で、骨格の記録（設定・初期状態・記録）を再生して見せる。
 // 世界の進行には触らない。画面は記録から任意の時刻の世界を作り直すだけで、物の描き分けは札（area・bears・stores・mind・attachedTo）で決める。
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BELIEF, DAY, World, beliefOf, inSeason, phaseOf, predict, replayRecording } from "../../packages/skeleton/index";
+import { BELIEF, DAY, UNRECORDED, World, beliefOf, inSeason, phaseOf, predict, readRecording, replayRecording } from "../../packages/skeleton/index";
 import type { LedgerEntry, Recording, Relation, ScenarioConfig, ThingSnapshot, WorldState } from "../../packages/skeleton/index";
 import type { SkeletonWorkerResponse } from "./skeleton-worker";
 
@@ -298,8 +298,8 @@ export default function SkeletonViewer() {
 
   const openFile = async (file: File) => {
     const stream = file.name.endsWith(".gz") ? file.stream().pipeThrough(new DecompressionStream("gzip")) : file.stream();
-    const recording = JSON.parse(await new Response(stream).text()) as Recording;
-    if (recording.format !== "skeleton-recording/1") { setError(`記録の形式が違います: ${String(recording.format)}`); return; }
+    let recording: Recording;
+    try { recording = readRecording(JSON.parse(await new Response(stream).text())); } catch (e) { setError(`記録の形式が違います: ${String(e instanceof Error ? e.message : e)}`); return; }
     start({ type: "open", recording });
   };
   const saveFile = async () => {
@@ -327,7 +327,7 @@ export default function SkeletonViewer() {
       <p className="e1-map-panel">部品の組 {rec.registry.modules.join("・")} · 一刻み {rec.dt}分 · {rec.until / DAY}日 · 初めの物 {rec.initial.things.length} · 記録 {rec.ledger.length.toLocaleString()}件
         {elapsed && (elapsed.run > 0 ? ` · 走らせる ${(elapsed.run / 1000).toFixed(1)}秒・再生 ${(elapsed.replay / 1000).toFixed(1)}秒` : ` · 記録のファイルから開いた · 再生 ${(elapsed.replay / 1000).toFixed(1)}秒`)}</p>
       <p className="e1-map-panel">再生の検証: {verified?.replay ? "記録から再生した最後の状態は、記録の最後の状態と同じ" : "記録の最後の状態と違う"} · 部品の版: {verified && verified.registry.length === 0 ? "いまのコードと同じ" : verified?.registry.join(", ")}</p>
-      <p className="e1-map-panel">法則 {rec.registry.laws.map((l) => `${lawNames[l.id] ?? l.id}（${l.id}@${l.version}）`).join("、")} · 感覚 {rec.registry.senses.map((s) => `${s.id}@${s.version}`).join("、")} · 記憶の規則 {rec.registry.memories.map((s) => `${s.id}@${s.version}`).join("、") || "なし"} · 心 {rec.registry.minds.join("、")}</p>
+      <p className="e1-map-panel">法則 {rec.registry.laws.map((l) => `${lawNames[l.id] ?? l.id}（${l.id}@${l.version}）`).join("、")} · 感覚 {rec.registry.senses.map((s) => `${s.id}@${s.version}`).join("、")} · 記憶の規則 {rec.registry.memories.map((s) => `${s.id}@${s.version}`).join("、") || "なし"} · 心 {rec.registry.minds.map((m) => (m.version === UNRECORDED ? `${m.id}（版の記録なし）` : `${m.id}@${m.version}`)).join("、") || "なし"}</p>
     </details>}
     <div className="e1-controls"><label>日 <input aria-label="日" type="range" min="1" max={Math.max(1, until / 1440)} value={day}
       onChange={(e) => { setPlaying(false); setCursor(Math.min(until, (Number(e.target.value) - 1) * 1440 + (cursor % 1440))); }} /></label>

@@ -171,11 +171,21 @@ export class World implements WorldView {
     for (const id of this.things.keys()) if (!this.minds.has(id)) this.attachMind(id);
   }
 
-  /** 札 mind の名の心を作って付ける。登録されていない種類なら付かない（再生の世界は心を登録しない）。 */
+  /**
+   * 札 mind の名の心を作って付ける。登録されていない種類ならここでは付かない（後から addMind で付けられる。再生の世界は心を登録しない）。
+   * 走らせるとき（tick）には、札 mind を持つのに心が付いていない事物があれば止める（checkMinds）。
+   */
   private attachMind(id: ThingId): void {
     const name = this.things.get(id)!.attr[CORE.mind];
     const make = typeof name === 'string' ? this.mindKinds.get(name) : undefined;
     if (make) this.minds.set(id, make());
+  }
+
+  /** いま心が付いている事物と、その心の種類の名と版（id の順）。記録に残し、どの方式で意図を選んだかを特定するため。 */
+  assignedMinds(): Record<ThingId, { mind: string; version: string }> {
+    const out: Record<ThingId, { mind: string; version: string }> = {};
+    for (const id of [...this.minds.keys()].sort()) out[id] = { mind: String(this.things.get(id)!.attr[CORE.mind]), version: this.minds.get(id)!.version };
+    return out;
   }
 
   // ==== 進行 ====
@@ -186,6 +196,7 @@ export class World implements WorldView {
 
   /** 一刻み。物理層の三段と情報層の三段を順に進め、時刻を Δt 進める。 */
   tick(dt: number): void {
+    this.checkMinds();
     this.beginTick(dt);
     // 物理層: 刻みの始めの状態だけを読んで要求を集め、資源の場所ごとに縮め、一斉に書く。
     const bundles = this.request(dt);
@@ -391,6 +402,7 @@ export class World implements WorldView {
   // ==== 情報層 3: 心。心を持つ生きている事物ごとに（id の順）、自分の写しだけから意図を選ぶ ====
 
   private decide(): void {
+    this.checkMinds(); // この刻みに生まれた事物も、最初に選ぶ前に確かめる
     for (const [person, mind] of [...this.minds.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
       const self = this.thing(person);
       if (!self || self.state[CORE.alive] !== ALIVE) continue;
@@ -668,6 +680,18 @@ export class World implements WorldView {
   }
 
   // ==== 検査 ====
+
+  /**
+   * 札 mind を持つのに心が付いていない事物があれば止める。設定や定義の書き違い（登録されていない心の名）で、
+   * 心の無い人物が何も選ばずに走り、それが結果に見えてしまうのを防ぐ。走らせる刻み（tick）だけで確かめ、再生（replay）では確かめない。
+   */
+  private checkMinds(): void {
+    for (const t of this.things.values()) {
+      const name = t.attr[CORE.mind];
+      if (typeof name !== 'string' || name === '' || this.minds.has(t.id)) continue;
+      throw new Error(`${t.id}: mind '${name}' is not registered (registered: ${[...this.mindKinds.keys()].sort().join(', ') || 'none'})`);
+    }
+  }
 
   /** 資源の総量。 */
   total(res: string, pred: (t: ThingSnapshot) => boolean = () => true): number {

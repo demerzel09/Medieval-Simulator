@@ -218,7 +218,9 @@ export interface WorldState {
  * 心: 自分の写し（関係＝心象を含む）だけから、自分の意図を返す。世界の真実は見ない。
  * どの心を持つかは事物の札 mind（定義にある）で決まり、世界は登録された心の種類から作って事物に付ける。場面が人物ごとに割り当てることはしない。
  * 入力は自分の写し、出力は有限の行為（意図）の一つなので、規則・NN・LLM・人間の代行、強化学習や遺伝的アルゴリズムで探した方針に差し替えられる。
+ * 版は法則・感覚・記憶と同じく実装の版で、記録に残す（どの方式で選んだ意図かを、記録から特定できるように）。
  */
 export interface Mind {
+  readonly version: string;
   decide(self: ThingSnapshot, now: number): Omit<Extract<InfoEffect, { kind: 'intend' }>, 'kind' | 'person'> | undefined;
 }

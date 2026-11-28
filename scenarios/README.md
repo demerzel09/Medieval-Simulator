@@ -5,7 +5,7 @@
 ## 走らせる・記録する・確かめる
 
 ```
-npm run scenario -- run scenarios/season-forest.json                     # 走らせて、記録の内訳と生死を出す
+npm run scenario -- run scenarios/season-forest.json                     # 走らせて、付いた心の名と版、記録の内訳と生死を出す
 npm run scenario -- run scenarios/season-forest.json --days 10 --record out.json.gz   # 記録のファイルを書く
 npm run scenario -- verify out.json.gz                                    # 記録から再生・設定から走らせ直しで同じになるか
 npm run scenario -- export season-forest > scenarios/season-forest.json  # 構築関数の場面を設定に書き出す
@@ -13,8 +13,10 @@ npm run scenario -- export season-forest > scenarios/season-forest.json  # 構�
 
 画面で見るには、`npm run dev` のあと `http://127.0.0.1:5173/?skeleton=season-forest` を開きます（launch.json「骨格: 記録の画面（季節の森）」）。画面では設定のファイルを選んで走らせるか、記録のファイルを開いて再生します。
 
-記録のファイル（`skeleton-recording/1`）には、設定そのもの、使った法則・感覚・記憶の規則の名と版、初期状態、記録（ledger）、最後の状態の要約が入ります。`verify` は三つを確かめます。
-- 部品の版が、いまのコードと同じか
+物の札 `mind`（定義から継いだ値と、置くときの上書き）に登録されていない心の名があると、最初の刻みの前に、物のIDと心の名を示して止まります。途中で置いた物や法則で生まれた物も、最初に選ぶ前に同じように確かめます。
+
+記録のファイル（`skeleton-recording/2`）には、設定そのもの、使った法則・感覚・記憶の規則・心の名と版、走らせ始めたときに人物ごとに付いていた心の名と版（`assigned`）、初期状態、記録（ledger）、最後の状態の要約が入ります。`verify` は三つを確かめます。
+- 部品の版が、いまのコードと同じか（心の版を残していない旧形式 `skeleton-recording/1` の記録は、心は名だけを比べる）
 - 記録から再生すると、最後の状態と記録が同じになるか
 - 設定から走らせ直すと、同じになるか
 

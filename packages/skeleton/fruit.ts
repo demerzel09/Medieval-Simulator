@@ -346,6 +346,7 @@ const becomesFood = (k: Relations, kind: Scalar | undefined, depth = 0): boolean
  * 入力は自分の写し、出力は有限の行為（idle・move・settle・pick・stow・eat・process）の一つ。探索は相手を持たない move で、行為を増やさない。細かい行動原理は後に学習で探す。
  */
 export class ForagerMind implements Mind {
+  readonly version = 'forager-1';
   /**
    * 方針の値。target は手持ちの目標、eatBelow は食べ始める栄養。探索は、渦巻きの腕の間隔と一歩（どちらも自分の視界に対する比）、
    * 回る向き（1 は反時計回り、-1 は時計回り）、家を知らないときの向き（rad）。後に個性・遺伝子として探す値。

@@ -1,9 +1,11 @@
 // 最小の骨格（全事物の組への Δt の法則、値の四区分、情報層の事象）の検査。
 // docs/DESIGN.md「更新規則と影響範囲」「細部へ降りる前に満たす条件」に対応する。
 import { describe, expect, it } from 'vitest';
-import { World, ForagerMind, seasonMind, textDigest, unitHash, kindModel, treeModel, responsibilities, responsibilityAssigner, winnerAssigner, artAssigner, uncertaintyAssigner, seasonWorld, buildFromConfig, record, registryMismatch, replayRecording, finalOf, buildSeasonScenario, replaySeason, inSeason, predict, BELIEF, beliefOf, binOf, SEASON_YEAR, buildFruitScenario, buildPlacedScenario, buildGrainScenario, fruitWorld, grainWorld, runFruitDays, runGrainDays, replayFruit, massTotal, fruitLaws, fruitDefs, sight, edibleOn, place, seedFruits, DAY, DT, HOUR, KIND } from '../packages/skeleton/index.js';
+import { World, ForagerMind, seasonMind, textDigest, unitHash, kindModel, treeModel, responsibilities, responsibilityAssigner, winnerAssigner, artAssigner, uncertaintyAssigner, seasonWorld, buildFromConfig, record, registryMismatch, replayRecording, readRecording, runConfig, finalOf, UNRECORDED, buildSeasonScenario, replaySeason, inSeason, predict, BELIEF, beliefOf, binOf, SEASON_YEAR, buildFruitScenario, buildPlacedScenario, buildGrainScenario, fruitWorld, grainWorld, runFruitDays, runGrainDays, replayFruit, massTotal, fruitLaws, fruitDefs, sight, edibleOn, place, seedFruits, DAY, DT, HOUR, KIND } from '../packages/skeleton/index.js';
 import type { ScenarioConfig, ThingSnapshot } from '../packages/skeleton/index.js';
 import { readFileSync } from 'node:fs';
+import { buildNovel } from '../packages/skeleton/novel.js';
+import { buildVillage } from '../packages/skeleton/village.js';
 
 const res = (t: ThingSnapshot | undefined, r: string): number => t?.res[r] ?? 0;
 const state = (t: ThingSnapshot | undefined, s: string): string => (typeof t?.state[s] === 'string' ? (t!.state[s] as string) : '');
@@ -152,15 +154,16 @@ describe('skeleton: 値の四区分（属性・状態・関係・資源）', () 
     world.tick(DT); // 法則 settle が関係を書く
     expect(world.thing('P1')!.rel['home']!['home']).toBe(true);
     expect(flows(world, 'settle').length).toBe(1);
-    // 心は札 mind で定義から付く。登録していない種類なら付かない
+    // 心は札 mind で定義から付く。登録していない種類なら付かず、走らせる前に止まる（心の無い人物が黙って走らない）
     const w = new World();
     for (const d of fruitDefs) w.addDef(d);
     w.addFromDef('nature', 'nature');
     w.addFromDef('Q', 'person');
     w.addLaw(fruitLaws.find((l) => l.id === 'wear')!);
-    w.tick(DT);
-    expect(events(w, 'intend').length).toBe(0); // 心が無いので意図は出ない
-    w.addMind('forager', () => ({ decide: () => ({ intent: 'idle' }) })); // 後から登録しても既にある事物に付く
+    expect(() => w.tick(DT)).toThrow(/Q: mind 'forager' is not registered/);
+    expect(w.now).toBe(0);
+    w.addMind('forager', () => ({ version: 'test', decide: () => ({ intent: 'idle' }) })); // 後から登録しても既にある事物に付く
+    expect(w.assignedMinds()).toEqual({ Q: { mind: 'forager', version: 'test' } });
     w.tick(DT);
     expect(w.thing('Q')!.state['intent']).toBe('idle');
   });
@@ -864,6 +867,62 @@ describe('skeleton: 設定のファイルから世界を作り、記録して再
     for (let t = 360; t <= rec.until; t += 360) w = replayRecording(rec, t, w.save());
     expect(finalOf(w).thingsHash).toBe(rec.final.thingsHash);
     expect(JSON.stringify(replayRecording(rec, 1000, replayRecording(rec, 700).save()).query(() => true))).toBe(JSON.stringify(replayRecording(rec, 1000).query(() => true)));
+  }, 30_000);
+
+  it('札 mind の心が登録されていなければ、その物が最初に選ぶ前に id と名で止まる（設定・構築関数・途中で加わる人・法則で生まれる物）', () => {
+    const grainKnows = JSON.parse(readFileSync('scenarios/grain-knows.json', 'utf8')) as ScenarioConfig;
+    // 設定: P1 の心だけを登録されていない名にすると、最初の刻みの前に止まる（何も起きていない）
+    const bad: ScenarioConfig = { ...grainKnows, things: grainKnows.things.map((t) => (t.id === 'P1' ? { ...t, attr: { ...t.attr, mind: 'unregistered-policy' } } : t)) };
+    expect(() => runConfig(bad, 1)).toThrow(/P1: mind 'unregistered-policy' is not registered \(registered: forager\)/);
+    const w = buildFromConfig(bad);
+    expect(() => w.tick(DT)).toThrow(/P1: mind 'unregistered-policy'/);
+    expect(w.now).toBe(0);
+    expect(w.ledger.every((e) => 'law' in e && e.law === 'seed')).toBe(true);
+    // 構築関数: 新しい事物の試作の場面でも同じ
+    const novel = buildNovel('grain', { attr: { mind: 'unregistered-policy' } }).world;
+    expect(() => novel.tick(DT)).toThrow(/P1: mind 'unregistered-policy' is not registered \(registered: affordance, forager\)/);
+    // 途中で加わる人: 構築関数の村を走らせた後に置いた人は、次の刻みの前に止まる
+    const village = buildVillage({ n: 2, outliers: 1 }).world;
+    village.run(3 * DT, DT);
+    village.addFromDef('P9', 'learner', { attr: { mind: 'nope' }, state: { x: 0, y: 0 } });
+    expect(() => village.tick(DT)).toThrow(/P9: mind 'nope'/);
+    expect(village.now).toBe(3 * DT);
+    // 法則で生まれる物: 実の定義に登録されていない心を書くと、実が生まれた刻みのうちに、選ぶ前に止まる
+    const fruitOne = JSON.parse(readFileSync('scenarios/fruit-one.json', 'utf8')) as ScenarioConfig;
+    const fruit = fruitDefs.find((d) => d.name === 'fruit')!;
+    const born = buildFromConfig({ ...fruitOne, defs: [{ ...fruit, attr: { ...fruit.attr, mind: 'ghost' } }], things: fruitOne.things.filter((t) => t.def !== 'fruit') });
+    let error = '';
+    try {
+      born.run(5 * DAY, DT);
+    } catch (e) {
+      error = String(e);
+    }
+    const id = /(\S+): mind 'ghost' is not registered/.exec(error)?.[1];
+    expect(id, error).toBeDefined();
+    expect(born.ledger.some((e) => 'law' in e && e.effect.kind === 'spawn' && e.effect.id === id && e.at === born.now)).toBe(true);
+    expect(born.ledger.some((e) => 'event' in e && e.event === 'intend' && e.person === id)).toBe(false);
+  }, 30_000);
+
+  it('記録に心の名と版と、走らせ始めたときの割り当てが残る。心の版を残していない旧形式の記録も再生できる', () => {
+    const config = JSON.parse(readFileSync('scenarios/grain-knows.json', 'utf8')) as ScenarioConfig;
+    const rec = record(config, 1);
+    expect(rec.format).toBe('skeleton-recording/2');
+    expect(rec.registry.minds).toEqual([{ id: 'forager', version: 'forager-1' }]);
+    expect(rec.assigned).toEqual({ P1: { mind: 'forager', version: 'forager-1' } });
+    expect(registryMismatch(rec)).toEqual([]);
+    const older = { ...rec, registry: { ...rec.registry, minds: [{ id: 'forager', version: 'forager-0' }] } };
+    expect(registryMismatch(older)).toEqual(['recorded forager@forager-0', 'current forager@forager-1']);
+    // 旧形式: 心は名だけ、割り当ては無い。読むと版は UNRECORDED になり、名だけを比べ、記録の意図で再生できる
+    const { assigned: _assigned, ...rest } = rec;
+    void _assigned;
+    const legacy = readRecording(JSON.parse(JSON.stringify({ ...rest, format: 'skeleton-recording/1', registry: { ...rec.registry, minds: ['forager'] } })));
+    expect(legacy.registry.minds).toEqual([{ id: 'forager', version: UNRECORDED }]);
+    expect(legacy.assigned).toBeUndefined();
+    expect(registryMismatch(legacy)).toEqual([]);
+    expect(finalOf(replayRecording(legacy))).toEqual(rec.final);
+    expect(() => readRecording({ format: 'skeleton-recording/9' })).toThrow(/unknown recording format/);
+    // 季節の巡回者の心の版は、規則の組と選び方の名と版を含む
+    expect(seasonMind().version).toMatch(/^modular-1\[patrol=patrol@[^;\]]+;priority=priority@modular-1\]$/);
   }, 30_000);
 
   it('設定の誤りは組み立てで止まる。番号付きの id を置けば、後で生まれる物はその番号を避ける', () => {
