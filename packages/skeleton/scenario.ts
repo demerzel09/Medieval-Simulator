@@ -10,14 +10,16 @@ import { grainModule } from './grain.js';
 import { seasonModule } from './season.js';
 import { novelModule } from './novel.js';
 import { socialModule } from './village.js';
+import { categoryModule } from './categories.js';
 
 /**
  * 目録。組の名 → 部品の組（各段のファイルが書き出す）。設定の modules で名前を挙げると、その組を挙げた順に世界に登録する。
  *   fruit: 果実の段。 grain: 穀物の段（fruit に重ねる）。 season: 季節の段（fruit に重ねる）。
  *   novel: 新しい事物の段。果実と穀物の定義・法則に、新しい種類の定義、見た目の知覚（視覚の代わり）、効き目の記憶、試作の心を足した一揃い（fruit とは重ねない）。
  *   social: 村。他の人の振る舞いを写す知覚だけ（novel に重ねる）。
+ *   categories: 似た物をどこまで同じに扱うかの比較。特徴の知覚、個体の数えの記憶、台本の心と、棚・素材の定義（fruit とは重ねない）。
  */
-export const catalog: Record<string, Module> = { fruit: fruitModule, grain: grainModule, season: seasonModule, novel: novelModule, social: socialModule };
+export const catalog: Record<string, Module> = { fruit: fruitModule, grain: grainModule, season: seasonModule, novel: novelModule, social: socialModule, categories: categoryModule };
 
 /** 置く物。定義の名と、定義の既定値への上書き。位置は x・y（状態に入る）。 */
 export interface PlacedThing {
