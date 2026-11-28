@@ -892,9 +892,31 @@ function bestOff(self: ThingSnapshot, now: number): { x: number; y: number } | u
  *   affNet が正なら、点数から歩く費用を差し引く。affFollow が正なら、休む所と、することが無いときの行き先を、自分より上手くいっている人のそばにする。
  *   どれも 0 なら、来た所を中心に渦巻きに探す。
  */
+/** 心の選び方の読み取り（explain）: 選んだ意図と、その元（表出の選択肢か、休む・付いて行く・探す）、選択肢ごとの点数。 */
+export interface MindChoice {
+  intent: NonNullable<ReturnType<Mind['decide']>>;
+  /** option は表出の選択肢を選んだ。rest は休む（現状維持）、follow は付いて行く、explore は渦巻きに探す。 */
+  mode: 'option' | 'rest' | 'follow' | 'explore';
+  /** 点数がいちばん高かった選択肢（mode が rest でも、点数が閾値に届かなかった選択肢として残す）。 */
+  best?: Option;
+  bestScore: number;
+  /** 表出の並びの順の、選択肢ごとの点数。 */
+  scores: { option: Option; score: number }[];
+  hungry: boolean;
+  tryWeight: number;
+}
+
 export class AffordanceMind implements Mind {
   readonly version = 'affordance-1';
   decide(self: ThingSnapshot, now: number) {
+    return this.explain(self, now).intent;
+  }
+
+  /**
+   * 選び方を、意図にする前の形で返す（decide はこれの intent を返すだけ）。計測の道具が、心が実際に何をどの点数で選んだかを、
+   * 判定の式を写さずに読むための口。自分の写しを読むだけで、何も書かない。
+   */
+  explain(self: ThingSnapshot, now: number): MindChoice {
     const opts = readOptions(self.rel);
     const nutrition = self.res['nutrition'] ?? 0;
     const stomach = self.res['stomach'] ?? 0;
@@ -926,13 +948,16 @@ export class AffordanceMind implements Mind {
     };
     let best: Option | undefined;
     let bestScore = 1e-9;
+    const scores: MindChoice['scores'] = [];
     for (const o of opts) {
       const s = score(o);
+      scores.push({ option: o, score: s });
       if (s > bestScore + 1e-12) {
         best = o;
         bestScore = s;
       }
     }
+    const chose = (intent: MindChoice['intent'], mode: MindChoice['mode']): MindChoice => ({ intent, mode, ...(best ? { best } : {}), bestScore, scores, hungry, tryWeight });
     const o = self.rel[ORIGIN];
     // 付いて行く相手（札 affFollow が正のとき）: この一時間に見えた他の人のうち、自分より栄養の良い、いちばん良い人（比べる）。
     // 上手くいっている仲間の近くにいれば、その人が何をどこでするかが見える（局所的強調。群れで採餌する動物、Ward・Zahavi 1973 の情報の中心）。
@@ -943,15 +968,15 @@ export class AffordanceMind implements Mind {
     // 現状維持（札 affRest が正のとき）: 空腹でなく、どの選択肢の点数も affRest に届かなければ、休む。休む所は来た所か、付いて行く相手のそば。
     const rest = attr(self, 'affRest', 0);
     if (rest > 0 && !hungry && bestScore < rest) {
-      if (leader) return toward(leader.x, leader.y, 5) ?? { intent: 'idle' };
-      return toward(num(o, 'ox'), num(o, 'oy'), attr(self, 'reach')) ?? { intent: 'idle' };
+      if (leader) return chose(toward(leader.x, leader.y, 5) ?? { intent: 'idle' }, 'rest');
+      return chose(toward(num(o, 'ox'), num(o, 'oy'), attr(self, 'reach')) ?? { intent: 'idle' }, 'rest');
     }
     if (best) {
-      if (best.intent === 'move') return { intent: 'move', target: best.target || '', targetX: best.tx, targetY: best.ty };
-      return { intent: best.act, target: best.target };
+      if (best.intent === 'move') return chose({ intent: 'move', target: best.target || '', targetX: best.tx, targetY: best.ty }, 'option');
+      return chose({ intent: best.act, target: best.target }, 'option');
     }
     // することが無ければ、付いて行く相手について行く（知らない所を一人で探すより安い）。
-    if (leader) return toward(leader.x, leader.y, 5) ?? { intent: 'idle' };
-    return exploreSpiral(self, o && { x: num(o, 'ox'), y: num(o, 'oy') }, attr(self, 'exploreSpacing', 1), 0.5, 1, 0);
+    if (leader) return chose(toward(leader.x, leader.y, 5) ?? { intent: 'idle' }, 'follow');
+    return chose(exploreSpiral(self, o && { x: num(o, 'ox'), y: num(o, 'oy') }, attr(self, 'exploreSpacing', 1), 0.5, 1, 0), 'explore');
   }
 }

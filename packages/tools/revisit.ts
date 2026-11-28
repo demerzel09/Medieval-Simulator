@@ -6,14 +6,15 @@
 //   比べる学び方は、人の札 affEmptyRevisit（0: 空の再訪は増え方の推定に入らない（現行）、1: 空だと確かめた再訪を推定に入れる）。
 // 測るもの（実が止まった時刻より後）: 木に着いた時刻と、そのときの木の実の数・増え方の見込み（aff:h:tree の g.fruit）、空の再訪の数、
 //   木へ向かって歩いた時間と距離、実が戻った後に初めて実を採るまでの遅れ（gap）、別の食べ物（粥）を食べた時刻と数、最低の栄養、生死。
-//   木へ向かう旅ごとに、出発の刻みの表出に何があったかで理由を分ける: expect（実が付いていると見込む選択肢 pick:fruit に値がある）、
-//   check（種類の無い、確かめに行く選択肢 pick:'' だけ）、other（ほか。付いて行く、探すなど）。心は表出から最も点数の高いものを選ぶので、
-//   expect の選択肢があれば、それが選ばれたとは限らないが、見込みが木へ向かう理由になりえた旅として数える。
+//   木へ向かう旅ごとに、心が実際に選んだ選択肢で理由を分ける: expect（実が付いていると見込む選択肢 pick:fruit）、check（種類の無い、確かめに行く
+//   選択肢 pick:''）、ほかは心の選び方の種類（rest・follow・explore）。心の点数は AffordanceMind.explain で読む。判断の直前の写し（物の状態は
+//   いまのままで、意図だけを前の刻みの値に戻したもの。心が書くのは意図だけなので、判断のときの入力と同じになる）から読み、
+//   読んだ意図が実際の意図と一致したかを数える（consistent）。
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { DAY, DT, HOUR, buildFromConfig, expandKnowledge, extractKnowledge, finalOf, registryOf, runConfig, type KnowledgeFile, type Recording, type ScenarioConfig } from '../skeleton/index.js';
-import { readOptions } from '../skeleton/affordance.js';
+import { AffordanceMind } from '../skeleton/affordance.js';
 
 const args = process.argv.slice(2);
 const valueOf = (name: string) => {
@@ -82,19 +83,26 @@ function runCondition(supply: 'stop' | 'gap', variant: number) {
   // 前の刻みの位置と意図（写しの値。物の状態は書き換わるので、数と文字列で持つ）。
   const posOf = () => {
     const t = w.thing(PERSON)!;
-    return { x: Number(t.state['x']), y: Number(t.state['y']), intent: String(t.state['intent'] ?? ''), target: String(t.state['target'] ?? '') };
+    const s = t.state;
+    return { x: Number(s['x']), y: Number(s['y']), intent: String(s['intent'] ?? ''), target: String(s['target'] ?? ''), targetX: s['targetX'], targetY: s['targetY'] };
   };
   let last = posOf();
-  const trips: { day: number; reason: 'expect' | 'check' | 'other' }[] = [];
+  const mind = new AffordanceMind();
+  const trips: { day: number; reason: string; score: number; info: number; value: number }[] = [];
+  let consistent = 0;
   while (w.now + 1e-9 < until) {
-    w.tick(Math.min(DT, until - w.now));
+    const step = Math.min(DT, until - w.now);
+    w.tick(step);
     const p = w.thing(PERSON)!;
     const now = posOf();
     const atTree = w.distance(PERSON, TREE) <= Number(p.attr['reach'] ?? 0);
     if (w.now > stopAt && now.intent === 'move' && now.target === TREE && !(last.intent === 'move' && last.target === TREE)) {
-      const opts = readOptions(p.rel).filter((o) => o.target === TREE && o.intent === 'move');
-      const reason = opts.some((o) => o.obj === 'fruit' && o.ready + o.raw > 1e-9) ? 'expect' : opts.some((o) => o.obj === '' && o.info > 0) ? 'check' : 'other';
-      trips.push({ day: round(w.now / DAY, 3), reason });
+      const before = { ...p, state: { ...p.state, intent: last.intent, target: last.target, targetX: last.targetX ?? 0, targetY: last.targetY ?? 0 } };
+      const choice = mind.explain(before, w.now - step);
+      if (choice.intent.intent === now.intent && (choice.intent.target ?? '') === now.target && (choice.intent.targetX ?? 0) === now.targetX && (choice.intent.targetY ?? 0) === now.targetY) consistent += 1;
+      const b = choice.mode === 'option' ? choice.best : undefined;
+      const reason = b ? (b.obj === 'fruit' ? 'expect' : b.obj === '' ? 'check' : `option:${b.act}:${b.obj}`) : choice.mode;
+      trips.push({ day: round(w.now / DAY, 3), reason, score: round(choice.bestScore, 4), info: round(b?.info ?? 0, 4), value: round((b?.ready ?? 0) + (b?.raw ?? 0), 4) });
     }
     if (w.now > stopAt) {
       minNutrition = Math.min(minNutrition, Number(p.res['nutrition'] ?? 0));
@@ -127,6 +135,7 @@ function runCondition(supply: 'stop' | 'gap', variant: number) {
     alive: died === undefined,
     diedDay: died === undefined ? null : round(died / DAY),
     tripsToTreeAfterStop: trips.reduce<Record<string, number>>((m, t) => ({ ...m, [t.reason]: (m[t.reason] ?? 0) + 1 }), {}),
+    tripsExplainedConsistently: `${consistent}/${trips.length}`,
     tripsDuringGapOrAfterStop: trips.filter((t) => t.day * DAY < backAt).reduce<Record<string, number>>((m, t) => ({ ...m, [t.reason]: (m[t.reason] ?? 0) + 1 }), {}),
     arrivalsAfterStop: arrivals.length,
     emptyArrivals: emptyArrivals.length,
@@ -152,7 +161,7 @@ for (const supply of ['stop', 'gap'] as const)
     const r = runCondition(supply, variant);
     conditions.push(r);
     process.stderr.write(
-      `${supply} v${variant}: alive ${r.alive} | trips before supply returns ${JSON.stringify(r.tripsDuringGapOrAfterStop)} | arrivals after stop ${r.arrivalsAfterStop} (empty ${r.emptyArrivals}, last day ${r.lastArrivalDay}) | toward tree ${r.towardTreeHours} h ${r.towardTreeMeters} m | ${supply === 'gap' ? `first fruit after return ${r.firstFruitPickAfterReturnHours} h (picked ${r.fruitPickedAfterReturn}) | ` : ''}eaten ${JSON.stringify(r.eatenAfterStop)} | min nutrition ${r.minNutritionAfterStop}\n`,
+      `${supply} v${variant}: alive ${r.alive} | trips before supply returns ${JSON.stringify(r.tripsDuringGapOrAfterStop)} (explained ${r.tripsExplainedConsistently}) | arrivals after stop ${r.arrivalsAfterStop} (empty ${r.emptyArrivals}, last day ${r.lastArrivalDay}) | toward tree ${r.towardTreeHours} h ${r.towardTreeMeters} m | ${supply === 'gap' ? `first fruit after return ${r.firstFruitPickAfterReturnHours} h (picked ${r.fruitPickedAfterReturn}) | ` : ''}eaten ${JSON.stringify(r.eatenAfterStop)} | min nutrition ${r.minNutritionAfterStop}\n`,
     );
   }
 console.log(JSON.stringify({ trainDays, days, fruitDays, gapDays, knowledgeSource: knowledge.source, conditions }, null, 1));
