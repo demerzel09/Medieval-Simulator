@@ -23,6 +23,15 @@ interface ThingRecord {
 
 const snapshot = (t: ThingRecord): ThingSnapshot => ({ id: t.id, kind: t.kind, attr: t.attr, state: t.state, rel: t.rel, res: t.res });
 
+/** 解決の結果の一つ（観察者に渡す写し）: 法則の名、組、係数（1 は全部通った、0 は退けられた）、要求した効果。 */
+export interface ResolvedBundle {
+  law: string;
+  a: ThingId;
+  b: ThingId;
+  factor: number;
+  effects: Effect[];
+}
+
 export interface ThingParts {
   attr?: Record<string, Scalar>;
   state?: State;
@@ -56,6 +65,8 @@ export class World implements WorldView {
   /** 心の種類（札 mind の値 → 作る関数）。法則や感覚と同じく世界に一度登録する。 */
   private readonly mindKinds = new Map<string, () => Mind>();
   private readonly minds = new Map<ThingId, Mind>();
+  /** 解決の結果を読むだけの観察者（計測の道具が登録する）。世界には何も書かず、記録にも残らない。 */
+  private readonly resolutionWatchers: ((now: number, outcomes: readonly ResolvedBundle[]) => void)[] = [];
   /** 一つの効果を適用する間に書いた事物（効果が組の外に触れていないかの検査に使う）。 */
   private touched = new Set<ThingId>();
   private readonly spawnSeq = new Map<string, number>();
@@ -188,6 +199,15 @@ export class World implements WorldView {
     return out;
   }
 
+  /**
+   * 解決の結果を読む観察者を登録する（取り合いで退けられた要求を測る道具のため）。刻みごとに、法則の要求の束ごとの係数
+   * （1 は全部通った、0 は退けられた、その間は縮められた）を、要求の写しで渡す。走らせる刻みだけで呼び、再生では呼ばない。
+   * 観察者は世界に書けないので、登録しても振る舞いと記録は変わらない。
+   */
+  watchResolution(watcher: (now: number, outcomes: readonly ResolvedBundle[]) => void): void {
+    this.resolutionWatchers.push(watcher);
+  }
+
   // ==== 進行 ====
 
   run(until: number, dt: number): void {
@@ -201,6 +221,7 @@ export class World implements WorldView {
     // 物理層: 刻みの始めの状態だけを読んで要求を集め、資源の場所ごとに縮め、一斉に書く。
     const bundles = this.request(dt);
     const factors = resolve(bundles, this.holdings);
+    this.showResolution(bundles, factors);
     this.applyBundles(bundles, factors);
     // 情報層: 心象を世界から写し直し、記憶が書き直し、心が意図を選ぶ。
     this.perceive();
@@ -212,6 +233,13 @@ export class World implements WorldView {
   private beginTick(dt: number): void {
     this.dt = dt;
     this.stats.ticks += 1;
+  }
+
+  /** 解決の結果を観察者に渡す（観察者がいなければ何もしない）。束と効果は写しにして、世界の値を触らせない。 */
+  private showResolution(bundles: Bundle[], factors: Map<Bundle, number>): void {
+    if (this.resolutionWatchers.length === 0) return;
+    const outcomes: ResolvedBundle[] = bundles.map((b) => ({ law: b.law.id, a: b.a, b: b.b, factor: factors.get(b) ?? 1, effects: JSON.parse(JSON.stringify(b.effects)) as Effect[] }));
+    for (const watch of this.resolutionWatchers) watch(this.now, outcomes);
   }
 
   // ==== 物理層 1: 要求。影響範囲にある組に法則を当て、流れの要求を集める。法則は読むだけで、何も書かない ====

@@ -861,6 +861,27 @@ describe('skeleton: 設定のファイルから世界を作り、記録して再
     }
   }, 120_000);
 
+  it('解決の結果を読む観察者は、取り合いで退けられた要求を渡すが、振る舞いも記録も変えない', () => {
+    const config = JSON.parse(readFileSync('scenarios/village/near-1out-solo-a.json', 'utf8')) as ScenarioConfig;
+    const plain = buildFromConfig(config);
+    const watched = buildFromConfig(config);
+    const denied: { law: string; a: string; b: string }[] = [];
+    watched.watchResolution((_now, outcomes) => {
+      for (const o of outcomes) if (o.factor <= 1e-9) denied.push({ law: o.law, a: o.a, b: o.b });
+      if (outcomes[0]) outcomes[0].effects.length = 0; // 渡されるのは写しなので、書き換えても世界は変わらない
+    });
+    plain.run(2 * DAY, DT);
+    watched.run(2 * DAY, DT);
+    expect(finalOf(watched)).toEqual(finalOf(plain));
+    expect(denied.some((d) => d.law === 'pick')).toBe(true);
+    // 再生は解決をしないので、観察者は呼ばれない
+    let calls = 0;
+    const replayed = World.load(watched.save());
+    replayed.watchResolution(() => calls++);
+    replayed.replay([], DT, replayed.now + DT);
+    expect(calls).toBe(0);
+  }, 60_000);
+
   it('技能の転用・保持の試験の場面: 速い大麦は量 1 を 0.1 時間で粥にし、果実のない穀物の場面には木も実も無い', () => {
     const fast = buildFromConfig(JSON.parse(readFileSync('scenarios/novel-barley-fast.json', 'utf8')) as ScenarioConfig);
     expect(fast.def('barley').attr['work']).toBe(0.1);
