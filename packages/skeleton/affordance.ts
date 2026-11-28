@@ -537,6 +537,10 @@ interface Estimate {
   yields: Record<string, number>; // 成功一回あたりの得る物
   conf: number; // 0〜1
   tried: (ctx: Set<string>) => number; // この文脈で試した刻みの数（最も少ない文脈で）
+  // 以下は読み取りのため（inspectEstimates）。見込みの計算には使わない。
+  context: { c: string; pWith: number; pWithout: number } | undefined; // 自分の数えが選んだ、成否を分ける文脈
+  settled: boolean; // 試行が粘りに届き、上の層の見込みを混ぜなくなったか
+  weight: number; // 混ぜる上の層の見込みの重み（試行の数に換算）
 }
 
 /**
@@ -701,7 +705,7 @@ function estimator(self: ThingSnapshot, known: Map<string, string>, k: ReturnTyp
       for (const c of ctx) least = Math.min(least, sc.c[c] ?? 0);
       return least;
     };
-    const e: Estimate = { p, need, food, yields, conf: (sc.n + m) / (sc.n + m + patienceOf(a)), tried };
+    const e: Estimate = { p, need, food, yields, conf: (sc.n + m) / (sc.n + m + patienceOf(a)), tried, context: own, settled, weight: m };
     cache.set(key, e);
     return e;
   };
@@ -734,6 +738,38 @@ function estimator(self: ThingSnapshot, known: Map<string, string>, k: ReturnTyp
     return v;
   };
   return { estimate, ready, value, valueAsTool, kinds, likeOf, actionLevel, patienceOf };
+}
+
+/** 型の見込みの読み取りの結果（inspectEstimates）。 */
+export interface EstimateReport {
+  /** 行為ごとの上の層: 粘り（刻み）、文脈が成否を左右した種類の割合、要る文脈。 */
+  actions: Record<string, { patience: number; matters?: number; need?: string }>;
+  /** 心象にある型ごとの、自分の数え（試行と成功）、見込みが選んだ文脈、settled、上の層の見込みの重み、いまの場所と手の物での成功の見込み。 */
+  schemas: { act: string; kind: string; n: number; s: number; context?: { c: string; pWith: number; pWithout: number }; settled: boolean; weight: number; pHere: number }[];
+}
+
+/**
+ * 型の見込みを読む（計測の道具のため）。記憶の規則が表出を作るときと同じ estimator を、いまの心象から組み立て、上の層と型ごとの見込みを返す。
+ * 判定の式を道具の側に写さずに済むように、ここで読む。心象にも世界にも何も書かず、心も記憶も呼ばない。
+ */
+export function inspectEstimates(self: ThingSnapshot): EstimateReport {
+  const known = knownKinds(self);
+  const est = estimator(self, known, knobs(self));
+  const now = situation(self);
+  const here = contextAt(self, now, now.x, now.y);
+  const actions: EstimateReport['actions'] = {};
+  for (const [a, level] of est.actionLevel) actions[a] = { patience: level.patience, ...(level.matters !== undefined ? { matters: level.matters } : {}), ...(level.need ? { need: level.need } : {}) };
+  const schemas: EstimateReport['schemas'] = [];
+  for (const key of Object.keys(self.rel).sort()) {
+    if (!key.startsWith(`${P}s:`)) continue;
+    const [act, ...rest] = key.slice(`${P}s:`.length).split(':');
+    const kind = rest.join(':');
+    if (!(ACTS as readonly string[]).includes(act!)) continue;
+    const sc = readSchema(self.rel[key]);
+    const e = est.estimate(act as Act, kind);
+    schemas.push({ act: act!, kind, n: sc.n, s: sc.s, ...(e.context ? { context: e.context } : {}), settled: e.settled, weight: e.weight, pHere: e.p(here) });
+  }
+  return { actions, schemas };
 }
 
 /** 表出の選択肢を作る。 */

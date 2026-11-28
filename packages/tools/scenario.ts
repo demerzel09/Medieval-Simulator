@@ -12,7 +12,7 @@
 //           心の版を残していない旧形式（skeleton-recording/1）の記録は、心の名だけを比べる。
 //         npm run scenario -- export 場面の名 > scenarios/名.json
 //           構築関数で作った場面を、設定のファイルに書き出す（fruit-one・fruit-two・placed-village・grain-naive・grain-knows・season-orchard・season-forest・
-//           novel-grain・novel-barley-fast・novel-grain-nofruit）。村は village:条件:種（例 village:near_1out_solo:a。条件は packages/skeleton/village.ts の villageConditions）。
+//           novel-grain・novel-barley・novel-barley-fast・novel-grain-nofruit）。村は village:条件:種（例 village:near_1out_solo:a。条件は packages/skeleton/village.ts の villageConditions）。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -54,6 +54,8 @@ const scenes: Record<string, () => ScenarioConfig> = {
     }),
   'novel-grain': () =>
     fromWorld(buildNovel('grain').world, { name: 'novel-grain', description: '実の少ない木と穀物の畑と炉。加工を知らない試作の心の人（learner）が、試して穀物を炉で粥にすることを見つけるか。', modules: ['novel'], world: { days: 30 } }),
+  'novel-barley': () =>
+    fromWorld(buildNovel('barley').world, { name: 'novel-barley', description: '穀物の場面の畑が大麦の畑。大麦は穀物と同じく量 1 を 1 時間で粥にできるが、見た目が違う。技能の転用・保持の試験で、穀物の後に挟む経験（普通の大麦）。', modules: ['novel'], world: { days: 30 } }),
   'novel-barley-fast': () => ({
     ...fromWorld(buildNovel('barley').world, { name: 'novel-barley-fast', description: '穀物の場面の畑が大麦の畑。大麦は量 1 を 0.1 時間（約 2 刻み）で粥にできる（穀物は 1 時間）。技能の転用・保持の試験で、穀物の後に挟む経験。', modules: ['novel'], world: { days: 30 } }),
     defs: [{ ...barleyDef, attr: { ...barleyDef.attr, work: 0.1 } }],

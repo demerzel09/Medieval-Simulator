@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { DAY, DT, World, textDigest } from '../packages/skeleton/index.js';
 import { buildNovel, portableKnowledge, runNovel } from '../packages/skeleton/novel.js';
-import { affordanceMemory, appearance } from '../packages/skeleton/affordance.js';
+import { affordanceMemory, appearance, inspectEstimates } from '../packages/skeleton/affordance.js';
 
 const futileIn = (r: ReturnType<typeof runNovel>, knowledge: Record<string, Record<string, unknown>> = {}) => {
   let n = 0;
@@ -56,5 +56,25 @@ describe('新しい事物に自分で対処する心の試作', () => {
     w.replay(world.ledger, DT, world.now);
     const dump = (x: World) => JSON.stringify(x.query(() => true));
     expect(dump(w)).toBe(dump(world));
+  }, 60_000);
+});
+
+describe('型の見込みの読み取り（計測の道具のため）', () => {
+  it('記憶の規則と同じ estimator で、文脈・settled・上の層の重み・粘りを返し、心象にも世界にも書かない', () => {
+    const m3 = runNovel('grain', 2).world;
+    const before = JSON.stringify(m3.thing('P1'));
+    const ledger = m3.ledger.length;
+    const r = inspectEstimates(m3.thing('P1')!);
+    expect(JSON.stringify(m3.thing('P1'))).toBe(before);
+    expect(m3.ledger.length).toBe(ledger);
+    const proc = r.schemas.find((s) => s.act === 'process' && s.kind === 'grain')!;
+    expect(proc.context?.c).toBe('hearth'); // 炉と家は隣り合い、比較値が同点なので名の順で炉
+    expect(proc.settled).toBe(true); // 上の層あり（既定 3）で、試行が粘りに届いた
+    expect(proc.weight).toBe(0);
+    expect(r.actions['process']!.patience).toBe(8);
+    // 上の層なし（0）では、どの型も上の層の見込みを混ぜず（重み 0）、settled にもならない
+    const r0 = inspectEstimates(runNovel('grain', 2, { attr: { affMeta: 0 } }).world.thing('P1')!);
+    expect(r0.schemas.length).toBeGreaterThan(0);
+    expect(r0.schemas.every((s) => s.weight === 0 && !s.settled)).toBe(true);
   }, 60_000);
 });

@@ -1,0 +1,113 @@
+{
+  "format": "skeleton-scenario/1",
+  "name": "novel-barley",
+  "description": "穀物の場面の畑が大麦の畑。大麦は穀物と同じく量 1 を 1 時間で粥にできるが、見た目が違う。技能の転用・保持の試験で、穀物の後に挟む経験（普通の大麦）。",
+  "modules": [
+    "novel"
+  ],
+  "world": {
+    "days": 30
+  },
+  "things": [
+    {
+      "id": "nature",
+      "def": "nature",
+      "res": {
+        "fruitStock": 99994
+      }
+    },
+    {
+      "id": "home",
+      "def": "home",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "hearth",
+      "def": "hearth",
+      "x": 0,
+      "y": 1
+    },
+    {
+      "id": "tree",
+      "def": "tree",
+      "x": 40,
+      "y": 0,
+      "attr": {
+        "ripenPerHour": 0.1
+      }
+    },
+    {
+      "id": "field",
+      "def": "barleyField",
+      "x": -40,
+      "y": 0
+    },
+    {
+      "id": "P1",
+      "def": "learner",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "tree/fruit#1",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#2",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#3",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#4",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#5",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#6",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    }
+  ]
+}
