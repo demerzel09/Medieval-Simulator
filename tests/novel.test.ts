@@ -1,6 +1,7 @@
 // 新しい事物に自分で対処する心の試作の検査（study/new-things。docs/RESEARCH.md 10.10）。
 import { describe, expect, it } from 'vitest';
-import { DAY, DT, World, textDigest } from '../packages/skeleton/index.js';
+import { DAY, DT, World, buildFromConfig, textDigest, type ScenarioConfig } from '../packages/skeleton/index.js';
+import { readFileSync } from 'node:fs';
 import { buildNovel, portableKnowledge, runNovel } from '../packages/skeleton/novel.js';
 import { affordanceMemory, appearance, inspectEstimates } from '../packages/skeleton/affordance.js';
 
@@ -76,5 +77,25 @@ describe('型の見込みの読み取り（計測の道具のため）', () => {
     const r0 = inspectEstimates(runNovel('grain', 2, { attr: { affMeta: 0 } }).world.thing('P1')!);
     expect(r0.schemas.length).toBeGreaterThan(0);
     expect(r0.schemas.every((s) => s.weight === 0 && !s.settled)).toBe(true);
+  }, 60_000);
+});
+
+describe('空だと確かめた再訪（札 affEmptyRevisit。docs/NEXT_SESSION.md の D3）', () => {
+  it('実が止まった木の増え方の見込みを下げる。札が無ければ、空の再訪は見込みに入らない', () => {
+    const base = JSON.parse(readFileSync('scenarios/novel-grain.json', 'utf8')) as ScenarioConfig;
+    const make = (variant: number) =>
+      buildFromConfig({
+        ...base,
+        things: base.things.map((t) =>
+          t.id === 'tree' ? { ...t, attr: { ...(t.attr ?? {}), seasonPeriod: 10000 * DAY, seasonStart: 0, seasonLength: DAY } } : t.id === 'P1' ? { ...t, attr: { ...(t.attr ?? {}), affEmptyRevisit: variant } } : t,
+        ),
+      });
+    const g = (w: World) => w.thing('P1')!.rel['aff:h:tree']?.['g.fruit'] as number | undefined;
+    const current = make(0);
+    const counted = make(1);
+    current.run(6 * DAY, DT);
+    counted.run(6 * DAY, DT);
+    expect(g(current)).toBeGreaterThan(0);
+    expect(g(counted)!).toBeLessThan(g(current)!);
   }, 60_000);
 });

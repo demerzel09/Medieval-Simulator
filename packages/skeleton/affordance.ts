@@ -68,6 +68,8 @@ const knobs = (self: ThingSnapshot) => ({
   compare: attr(self, 'affCompare', 0),
   /** 他人の手の物まで見分けられる距離（物の見える距離より短く）。 */
   watch: attr(self, 'affWatch', 25),
+  /** 空だと確かめた再訪を、付いている先の増え方の推定に入れるか（0 は入れない。docs/NEXT_SESSION.md の D3）。 */
+  emptyRevisit: attr(self, 'affEmptyRevisit', 0),
 });
 
 // ---- 知覚: 視界に、見た目の分類 looks を足す ----
@@ -281,7 +283,8 @@ export interface Option {
  */
 export const affordanceMemory: Memory = {
   id: 'affordance',
-  version: 'novel-1',
+  // novel-2（2026-11-28）: 札 affEmptyRevisit で、空だと確かめた再訪を増え方の推定に入れられるようにした（既定 0 は novel-1 と同じ振る舞い）。
+  version: 'novel-2',
   recognize: (self, w, dt) => {
     if (self.attr['affordances'] !== true) return null;
     const k = knobs(self);
@@ -448,6 +451,20 @@ export const affordanceMemory: Memory = {
             fields[`g.${kind}`] = sumN / sumT;
           }
           fields[`m.${kind}`] = Math.max(num(h, `m.${kind}`), n);
+        }
+        // 空だと確かめた再訪（札 affEmptyRevisit が正のとき）: 以前この先で見た種類が、手の届く所に着いても一つも見えなければ、
+        // 「離れていた間に一つも増えなかった」という観測として増え方の推定に入れる。既定（0）では、見えた種類だけを直す（空の再訪は推定に入らない）。
+        if (k.emptyRevisit > 0) {
+          const gone = num(h, 'leftAt', -1);
+          for (const f of Object.keys(h ?? {})) {
+            if (!f.startsWith('m.')) continue;
+            const kind = f.slice(2);
+            const prev = num(h, `n.${kind}`, -1);
+            if (counts.has(kind) || wasHere || prev < 0 || gone < 0 || w.now <= gone) continue;
+            const sumT = num(h, `gt.${kind}`) + (w.now - gone);
+            fields[`gt.${kind}`] = sumT;
+            fields[`g.${kind}`] = num(h, `gn.${kind}`) / sumT;
+          }
         }
         for (const f of Object.keys(h ?? {})) if (f.startsWith('n.') && !counts.has(f.slice(2))) fields[f] = 0;
         for (const [kind, n] of counts) fields[`n.${kind}`] = n;
