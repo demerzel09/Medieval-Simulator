@@ -1,5 +1,6 @@
 export * from './types.js';
 export { World } from './world.js';
+export { MINUTE, HOUR, DAY, DT, unitHash, place, type Placement } from './base.js';
 export * from './fruit.js';
 export * from './grain.js';
 export * from './modular.js';

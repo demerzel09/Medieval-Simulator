@@ -12,30 +12,9 @@
 // 札は資源の有無では代用しない。鮮度の受け皿である自然も資源 freshness を持つので、資源の有無で「腐る物」を選ぶと自然自身に腐敗が当たる。
 // 数値はすべて仮の比較条件であり、校正値ではない。
 
-import type { Effect, Law, LedgerEntry, Mind, Relation, Relations, Scalar, Sense, ThingDef, ThingId, ThingSnapshot, WorldState, WorldView } from './types.js';
+import type { Effect, Law, LedgerEntry, Mind, Module, Relation, Relations, Scalar, Sense, ThingDef, ThingId, ThingSnapshot, WorldState, WorldView } from './types.js';
 import { World, type WorldOptions } from './world.js';
-
-export const MINUTE = 1;
-export const HOUR = 60;
-export const DAY = 24 * HOUR;
-export const DT = 10 * MINUTE;
-
-const attr = (t: ThingSnapshot | undefined, a: string): number => {
-  const v = t?.attr[a];
-  return typeof v === 'number' ? v : 0;
-};
-const has = (t: ThingSnapshot | undefined, a: string): boolean => t !== undefined && a in t.attr;
-const res = (t: ThingSnapshot | undefined, r: string): number => t?.res[r] ?? 0;
-const state = (t: ThingSnapshot | undefined, s: string): string => {
-  const v = t?.state[s];
-  return typeof v === 'string' ? v : '';
-};
-const stateNum = (t: ThingSnapshot | undefined, s: string): number => {
-  const v = t?.state[s];
-  return typeof v === 'number' ? v : 0;
-};
-/** 生きて行為する事物。状態 alive を持ち、yes であること。 */
-const alive = (t: ThingSnapshot | undefined): boolean => state(t, 'alive') === 'yes';
+import { DAY, DT, HOUR, alive, attr, has, num, place, res, state, stateNum, unitHash, type Placement } from './base.js';
 /** 食べられる物（札 edible）で、holder に付いているもの。 */
 export const edibleOn = (w: WorldView, holder: ThingId) => w.attached(holder).filter((t) => has(t, 'edible'));
 
@@ -100,22 +79,6 @@ export const homeDef: ThingDef = {
 export const fruitDefs: ThingDef[] = [natureDef, treeDef, fruitDef, knifeDef, personDef, homeDef];
 
 // ---- 物理層の法則。組 (a, b) の札で当たるかを決め、状態・資源・距離で流れを決める ----
-
-/**
- * 0 以上 1 未満の決定的な値。文字列と整数から作る（FNV-1a のあと murmur3 の fmix32 で混ぜる）。年ごとのずれや心の気まぐれを、組の順や実行に依らず再現するために使う。
- * FNV-1a だけでは末尾の文字の違いが下位の桁にしか届かず、n が 1 違うだけの値がほぼ同じになる（年ごとのずれが毎年ほぼ同じ、気まぐれが刻みをまたいで続く）ので、最後に混ぜる。
- */
-export function unitHash(key: string, n: number): number {
-  let h = 2166136261;
-  const text = `${key}#${n}`;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b);
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
 
 /**
  * 実る時期にあるか。札 seasonPeriod（周期、分）を持つ物は、周期ごとに seasonStart から seasonLength の間だけ実る。
@@ -326,7 +289,6 @@ export const sight: Sense = {
 
 // ---- 心 ----
 
-const relNum = (e: Relation, k: string): number => (typeof e[k] === 'number' ? (e[k] as number) : 0);
 
 /** 種類についての知識の関係の名の頭。`kind:grain` は「穀物という種類」についての心象。 */
 export const KIND = 'kind:';
@@ -364,9 +326,9 @@ export class ForagerMind implements Mind {
     const k = self.rel;
     const x = stateNum(self, 'x');
     const y = stateNum(self, 'y');
-    const dist = (e: Relation) => Math.hypot(relNum(e, 'x') - x, relNum(e, 'y') - y);
+    const dist = (e: Relation) => Math.hypot(num(e, 'x') - x, num(e, 'y') - y);
     const near = (e: Relation) => dist(e) <= attr(self, 'reach');
-    const goTo = (id: ThingId, e: Relation) => ({ intent: 'move', target: id, targetX: relNum(e, 'x'), targetY: relNum(e, 'y') });
+    const goTo = (id: ThingId, e: Relation) => ({ intent: 'move', target: id, targetX: num(e, 'x'), targetY: num(e, 'y') });
     const fruitsOn = (holder: ThingId) => Object.values(k).filter((f) => 'edible' in f && f['attachedTo'] === holder).length;
     const holding = fruitsOn(me);
     const hungry = res(self, 'stomach') < 1 && res(self, 'nutrition') < this.eatBelow;
@@ -433,8 +395,8 @@ export function exploreSpiral(self: ThingSnapshot, home: Relation | undefined, s
   const arm = attr(self, 'sight') * spacing;
   const step = attr(self, 'sight') * stepRatio;
   if (!home || arm <= 0) return { intent: 'move', target: '', targetX: x + step * Math.cos(heading), targetY: y + step * Math.sin(heading) };
-  const cx = relNum(home, 'x');
-  const cy = relNum(home, 'y');
+  const cx = num(home, 'x');
+  const cy = num(home, 'y');
   const r = Math.hypot(x - cx, y - cy);
   if (r < 1e-6) return { intent: 'move', target: '', targetX: cx + step * Math.cos(heading), targetY: cy + step * Math.sin(heading) };
   const turn = turnSign * Math.min(1, step / r); // 腕に沿って step だけ回る角度（中心の近くでは 1 rad まで）
@@ -467,6 +429,9 @@ export interface Scenario {
 }
 
 /** 果実の世界。定義・法則・感覚・心の種類を登録し、自然を置く。事物はまだ置かない。mind で心の種類 forager の方針を差し替えられる。 */
+/** 果実の段の部品の組（設定の modules の fruit）: 自然・木・実・刃物・人・家の定義、その法則、視覚、採取者の心。 */
+export const fruitModule: Module = { defs: fruitDefs, laws: fruitLaws, senses: [sight], memories: [], minds: { forager: () => new ForagerMind() } };
+
 export function fruitWorld(options: WorldOptions & { mind?: () => Mind } = {}): World {
   const { mind, ...worldOptions } = options;
   const w = new World({ rangeAttrs: ['sight', 'reach', 'smell'], ...worldOptions });
@@ -476,18 +441,6 @@ export function fruitWorld(options: WorldOptions & { mind?: () => Mind } = {}): 
   w.addMind('forager', mind ?? (() => new ForagerMind()));
   w.addFromDef('nature', 'nature');
   return w;
-}
-
-/** 配置: 定義の名と位置を並べて置くだけ。事物ごとの設定は位置と、生成時だけ上書きできる属性に限る。 */
-export interface Placement {
-  id: ThingId;
-  def: string;
-  x?: number;
-  y?: number;
-  attr?: Record<string, Scalar>;
-}
-export function place(w: World, items: Placement[]): void {
-  for (const p of items) w.addFromDef(p.id, p.def, { attr: p.attr, state: p.x !== undefined || p.y !== undefined ? { x: p.x ?? 0, y: p.y ?? 0 } : undefined });
 }
 
 /** 初期の実を木に付ける（自然の蓄えから）。初期状態の一部。 */

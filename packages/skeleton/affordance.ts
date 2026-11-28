@@ -21,11 +21,9 @@
 // 数値はすべて仮の比較条件であり、校正値ではない。
 
 import type { Memory, Mind, Relation, Relations, Sense, ThingId, ThingSnapshot } from './types.js';
-import { HOUR, exploreSpiral, sight } from './fruit.js';
+import { HOUR, attr, num, str } from './base.js';
+import { exploreSpiral, sight } from './fruit.js';
 
-const attr = (t: ThingSnapshot, a: string, d = 0): number => (typeof t.attr[a] === 'number' ? (t.attr[a] as number) : d);
-const num = (e: Relation | undefined, k: string, d = 0): number => (typeof e?.[k] === 'number' ? (e[k] as number) : d);
-const str = (e: Relation | undefined, k: string): string => (typeof e?.[k] === 'string' ? (e[k] as string) : '');
 
 /** 心が持つ運動の型。法則が意図の名で読む。 */
 export const ACTS = ['pick', 'eat', 'process'] as const;

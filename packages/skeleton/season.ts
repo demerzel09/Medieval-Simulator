@@ -11,26 +11,11 @@
 // 個性: 学ぶ速さ・直近の観察を信じる長さ・気まぐれさ・時期の細かさ・初めの見込みは人の属性で、配置で上書きできる（遺伝的アルゴリズムで探す値）。
 // 数値はすべて仮の比較条件であり、校正値ではない。
 
-import type { Law, Relation, Relations, ThingDef, ThingId, ThingSnapshot } from './types.js';
+import type { Law, Module, Relation, Relations, ThingDef, ThingId, ThingSnapshot } from './types.js';
 import { ModularMind, assigners, createModelSystem, individualModel, kindModel, prioritySelector, treeModel, type Intent, type ModelSet, type RuleSet } from './modular.js';
 import { World, type WorldOptions } from './world.js';
-import { DAY, DT, HOUR, KIND, edibleOn, exploreSpiral, exploring, fruitWorld, place, seedFruits, sight, unitHash, type Placement, type Scenario } from './fruit.js';
-
-const attr = (t: ThingSnapshot | undefined, a: string): number => {
-  const v = t?.attr[a];
-  return typeof v === 'number' ? v : 0;
-};
-const has = (t: ThingSnapshot | undefined, a: string): boolean => t !== undefined && a in t.attr;
-const res = (t: ThingSnapshot | undefined, r: string): number => t?.res[r] ?? 0;
-const state = (t: ThingSnapshot | undefined, s: string): string => {
-  const v = t?.state[s];
-  return typeof v === 'string' ? v : '';
-};
-const stateNum = (t: ThingSnapshot | undefined, s: string): number => {
-  const v = t?.state[s];
-  return typeof v === 'number' ? v : 0;
-};
-const num = (e: Relation | undefined, k: string, d: number): number => (typeof e?.[k] === 'number' ? (e[k] as number) : d);
+import { DAY, DT, HOUR, attr, has, num, place, res, state, stateNum, unitHash, type Placement } from './base.js';
+import { KIND, edibleOn, exploreSpiral, exploring, fruitWorld, seedFruits, sight, type Scenario } from './fruit.js';
 
 /** 季節の場面の一年（分）。実る時期はこの周期で繰り返す。 */
 export const SEASON_YEAR = 24 * DAY;
@@ -316,6 +301,9 @@ export interface SeasonOptions {
 }
 
 /** 季節の世界: 果実の世界に、時期のある木・森・巡回者の定義、木の一生の法則、見込みの記憶の規則、組み合わせの心を足す。 */
+/** 季節の段の部品の組（設定の modules の season）: 時期のある木・森・巡回者の定義、枯れると種まきの法則、見込みの記憶、巡回者の心。果実の組に重ねて使う。 */
+export const seasonModule: Module = { defs: seasonDefs, laws: [wither, sow], senses: [], memories: [forageModels.memory], minds: { modular: seasonMind } };
+
 export function seasonWorld(options: WorldOptions = {}): World {
   const w = fruitWorld(options);
   for (const d of seasonDefs) w.addDef(d);

@@ -6,9 +6,10 @@
 // 人は、新しい事物に対応する心の試作（affordance.ts の learner）か、比べるための採取者（person）・知っている人（farmer）。
 // 学んだ知識を別の世界へ持って行く（kind の型だけを移し、個々の物の記憶は移さない）ことで、移し替えの速さを測る。
 
-import type { Relations, ThingDef, ThingId } from './types.js';
+import type { Module, Relations, ThingDef, ThingId } from './types.js';
 import { World } from './world.js';
-import { DAY, DT, ForagerMind, fruitDefs, fruitLaws, place, type Placement } from './fruit.js';
+import { DAY, DT, place, type Placement } from './base.js';
+import { ForagerMind, fruitDefs, fruitLaws } from './fruit.js';
 import { grainDefs, processLaw } from './grain.js';
 import { AffordanceMind, affordanceMemory, appearance, strictAppearance } from './affordance.js';
 
@@ -28,15 +29,26 @@ export const gallDef: ThingDef = { name: 'gall', attr: { looks: 'fruit', visibil
 export const gallTreeDef: ThingDef = { name: 'gallTree', parent: 'tree', attr: { bears: 'gall', looks: 'tree' } };
 export const novelDefs: ThingDef[] = [learnerDef, barleyDef, barleyFieldDef, oakDef, berryDef, nutDef, nutTreeDef, gallDef, gallTreeDef];
 
-/** 新しい事物の世界: 果実と穀物の定義・法則に、新しい種類の定義を足す。感覚は見た目の知覚（視界 + looks）。 */
+/**
+ * 新しい事物の段の部品の組（設定の modules の novel）: 果実と穀物の定義・法則に、新しい種類の定義を足し、感覚は見た目の知覚（視界 + looks）、
+ * 記憶は効き目の記憶、心は試作の心と、比べるための採取者の心。視覚の代わりに見た目の知覚を使うので、果実の組（fruit）とは重ねない一揃いである。
+ */
+export const novelModule: Module = {
+  defs: [...fruitDefs, ...grainDefs, ...novelDefs],
+  laws: [...fruitLaws, processLaw],
+  senses: [appearance],
+  memories: [affordanceMemory],
+  minds: { forager: () => new ForagerMind(), affordance: () => new AffordanceMind() },
+};
+
+/** 新しい事物の世界: 部品の組 novel を登録し、自然を置く。strict なら見た目の知覚を、法則の札を写さない厳しい知覚に替える。 */
 export function novelWorld(strict = false): World {
   const w = new World({ rangeAttrs: ['sight', 'reach', 'smell'] });
-  for (const d of [...fruitDefs, ...grainDefs, ...novelDefs]) w.addDef(d);
-  for (const law of [...fruitLaws, processLaw]) w.addLaw(law);
+  for (const d of novelModule.defs) w.addDef(d);
+  for (const law of novelModule.laws) w.addLaw(law);
   w.addSense(strict ? strictAppearance : appearance);
-  w.addMemory(affordanceMemory);
-  w.addMind('forager', () => new ForagerMind());
-  w.addMind('affordance', () => new AffordanceMind());
+  for (const m of novelModule.memories) w.addMemory(m);
+  for (const [name, make] of Object.entries(novelModule.minds)) w.addMind(name, make);
   w.addFromDef('nature', 'nature');
   return w;
 }

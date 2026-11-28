@@ -12,14 +12,10 @@
 // この枠組みは物の種類の名を知らない。何を源とみなし、何を観察するか、どの規則を並べるかは、段ごとの組（ModelSet・RuleSet）が決める。
 
 import type { Clock, Memory, Mind, Relation, Relations, ThingId, ThingSnapshot } from './types.js';
-import { HOUR, KIND } from './fruit.js';
+import { HOUR, attr, num } from './base.js';
+import { KIND } from './fruit.js';
 
-const attr = (t: ThingSnapshot | undefined, a: string): number => {
-  const v = t?.attr[a];
-  return typeof v === 'number' ? v : 0;
-};
 const name = (t: ThingSnapshot, a: string): string => (typeof t.attr[a] === 'string' ? (t.attr[a] as string) : '');
-const num = (e: Relation | undefined, k: string, d: number): number => (typeof e?.[k] === 'number' ? (e[k] as number) : d);
 /** 自分の位置から、心象の項目に写った位置までの距離。位置が写っていなければ無限。 */
 const distanceTo = (self: ThingSnapshot, entry: Relation): number => {
   const [x, y, ex, ey] = [self.state['x'], self.state['y'], entry['x'], entry['y']];

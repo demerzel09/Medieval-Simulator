@@ -5,20 +5,10 @@
 // 心はこの場面のために変えない。穀物が食べ物になると知っているかは心象の種類の知識（`kind:grain`）で決まり、知らない心にはただの物である。
 // 数値はすべて仮の比較条件であり、校正値ではない。
 
-import type { Law, ThingDef, ThingSnapshot } from './types.js';
+import type { Law, Module, ThingDef, ThingSnapshot } from './types.js';
 import type { World } from './world.js';
-import { DAY, DT, HOUR, KIND, fruitWorld, place, seedFruits, summarize, type Scenario } from './fruit.js';
-
-const attr = (t: ThingSnapshot | undefined, a: string): number => {
-  const v = t?.attr[a];
-  return typeof v === 'number' ? v : 0;
-};
-const has = (t: ThingSnapshot | undefined, a: string): boolean => t !== undefined && a in t.attr;
-const res = (t: ThingSnapshot | undefined, r: string): number => t?.res[r] ?? 0;
-const state = (t: ThingSnapshot | undefined, s: string): string => {
-  const v = t?.state[s];
-  return typeof v === 'string' ? v : '';
-};
+import { DAY, DT, HOUR, attr, has, place, res, state } from './base.js';
+import { KIND, fruitWorld, seedFruits, summarize, type Scenario } from './fruit.js';
 
 // ---- 種類の定義 ----
 
@@ -86,6 +76,9 @@ export const processLaw: Law = {
     ];
   },
 };
+
+/** 穀物の段の部品の組（設定の modules の grain）: 畑・穀物・粥・炉・知っている人の定義と、加工の法則。果実の組に重ねて使う。 */
+export const grainModule: Module = { defs: grainDefs, laws: [processLaw], senses: [], memories: [], minds: {} };
 
 // ---- 場面 ----
 

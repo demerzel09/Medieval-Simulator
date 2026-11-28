@@ -2,28 +2,22 @@
 // 法則・感覚・記憶の規則・心はコード（世界の物理と、差し替えられる方針）なので、設定からは名前で呼ぶ。記録には使った名と版を残す。
 // 置く物どうしのつながりは、配置（位置と、付いている関係 attachedTo）と、置いたときの心象（関係 rel。知識）だけで、構築関数の計算は入らない。
 
-import type { LedgerEntry, Memory, Mind, Relations, Resources, Scalar, Sense, State, ThingDef, ThingId, WorldState } from './types.js';
+import type { LedgerEntry, Module, Relations, Resources, Scalar, State, ThingDef, ThingId, WorldState } from './types.js';
 import { World, type WorldOptions } from './world.js';
-import { DAY, DT, ForagerMind, fruitDefs, fruitLaws, sight } from './fruit.js';
-import { grainDefs, processLaw } from './grain.js';
-import { forageModels, seasonDefs, seasonMind, sow, wither } from './season.js';
-import type { Law } from './types.js';
+import { DAY, DT } from './base.js';
+import { fruitModule } from './fruit.js';
+import { grainModule } from './grain.js';
+import { seasonModule } from './season.js';
+import { novelModule } from './novel.js';
+import { socialModule } from './village.js';
 
-/** 部品の組: 定義・法則・感覚・記憶の規則・心の種類。設定の modules で名前を挙げると、その組を世界に登録する。 */
-export interface Module {
-  defs: ThingDef[];
-  laws: Law[];
-  senses: Sense[];
-  memories: Memory[];
-  minds: Record<string, () => Mind>;
-}
-
-/** 目録。組の名 → 部品。fruit は果実の段（自然・木・実・刃物・人・家と、その法則、視覚、採取者の心）。 */
-export const catalog: Record<string, Module> = {
-  fruit: { defs: fruitDefs, laws: fruitLaws, senses: [sight], memories: [], minds: { forager: () => new ForagerMind() } },
-  grain: { defs: grainDefs, laws: [processLaw], senses: [], memories: [], minds: {} },
-  season: { defs: seasonDefs, laws: [wither, sow], senses: [], memories: [forageModels.memory], minds: { modular: seasonMind } },
-};
+/**
+ * 目録。組の名 → 部品の組（各段のファイルが書き出す）。設定の modules で名前を挙げると、その組を挙げた順に世界に登録する。
+ *   fruit: 果実の段。 grain: 穀物の段（fruit に重ねる）。 season: 季節の段（fruit に重ねる）。
+ *   novel: 新しい事物の段。果実と穀物の定義・法則に、新しい種類の定義、見た目の知覚（視覚の代わり）、効き目の記憶、試作の心を足した一揃い（fruit とは重ねない）。
+ *   social: 村。他の人の振る舞いを写す知覚だけ（novel に重ねる）。
+ */
+export const catalog: Record<string, Module> = { fruit: fruitModule, grain: grainModule, season: seasonModule, novel: novelModule, social: socialModule };
 
 /** 置く物。定義の名と、定義の既定値への上書き。位置は x・y（状態に入る）。 */
 export interface PlacedThing {
@@ -35,6 +29,29 @@ export interface PlacedThing {
   state?: State;
   res?: Resources;
   rel?: Relations;
+  /**
+   * 置いたときの心象に足す知識のファイル（設定のファイルからの道のり。skeleton-knowledge/1）。組み立ての前に expandKnowledge で rel に展開する。
+   * 展開すると消え、出所が knowledgeFrom に残る。
+   */
+  knowledge?: string[];
+  /** 展開した知識の出所（ファイルの名と、どの走行のどの人の、いつの心象か）。組み立てには使わず、記録で追うために残す。 */
+  knowledgeFrom?: { file: string; source: KnowledgeSource }[];
+}
+
+/** 知識の出所: 元の設定の名、元の走行の記録の要約（finalOf の ledgerHash）、人、取り出した時刻（分）、取り出した心象の項目の名の頭。 */
+export interface KnowledgeSource {
+  scenario: string;
+  ledgerHash: string;
+  person: ThingId;
+  at: number;
+  prefix: string;
+}
+
+/** 知識のファイル: 記録の途中から取り出した、一人の心象の項目と、その出所。別の設定の人に、置いたときの心象として渡す。 */
+export interface KnowledgeFile {
+  format: 'skeleton-knowledge/1';
+  source: KnowledgeSource;
+  rel: Relations;
 }
 
 /** 設定。world.days は走らせる日数、world.dt は一刻みの長さ（分）。 */
@@ -100,9 +117,43 @@ function orderedDefs(defs: ThingDef[]): ThingDef[] {
   return out;
 }
 
-/** 設定から世界を作る。部品を登録し、物を一覧の順に定義から置く。心は札 mind で付く。 */
+/**
+ * 設定の知識のファイルを、置く物の心象に展開する。read は道のりから知識のファイルを読む関数（Node ではファイル、画面では取り寄せ）。
+ * 心象は、定義の rel、知識のファイル（挙げた順）、置く物の rel の順に重ねる（後のものが勝つ）。展開した設定は知識のファイルが無くても組み立てられ、
+ * 記録に入れれば、その走行が知識のファイルなしで再生・再実行できる。出所は knowledgeFrom に残る。
+ */
+export function expandKnowledge(config: ScenarioConfig, read: (path: string) => unknown): ScenarioConfig {
+  const things = config.things.map((t): PlacedThing => {
+    if (!t.knowledge?.length) return t;
+    const files = t.knowledge.map((file) => {
+      const k = read(file) as KnowledgeFile;
+      if (k?.format !== 'skeleton-knowledge/1') throw new Error(`${t.id}: ${file} is not a knowledge file (skeleton-knowledge/1)`);
+      return { file, k };
+    });
+    const { knowledge: _files, ...rest } = t;
+    void _files;
+    return { ...rest, rel: Object.assign({}, ...files.map((f) => f.k.rel), t.rel ?? {}), knowledgeFrom: [...(t.knowledgeFrom ?? []), ...files.map((f) => ({ file: f.file, source: f.k.source }))] };
+  });
+  return { ...config, things };
+}
+
+/**
+ * 記録から、人 person の時刻 at（分）の心象のうち、名が prefix で始まる項目を知識のファイルとして取り出す。
+ * 心象は記録の再生で作り直す（知覚と記憶は再生でも計算し直すので、走らせたときと同じになる）。既定の prefix は効き目の型（aff:s:。行為と種類ごとの数え）。
+ */
+export function extractKnowledge(rec: Recording, person: ThingId, at = rec.until, prefix = 'aff:s:'): KnowledgeFile {
+  if (at > rec.until + 1e-9) throw new Error(`at ${at} is after the end of the recording (${rec.until})`);
+  const p = replayRecording(rec, at).thing(person);
+  if (!p) throw new Error(`no thing ${person} at ${at}`);
+  const rel = Object.fromEntries(Object.entries(p.rel).filter(([k]) => k.startsWith(prefix)));
+  return { format: 'skeleton-knowledge/1', source: { scenario: rec.scenario.name ?? '', ledgerHash: rec.final.ledgerHash, person, at, prefix }, rel: JSON.parse(JSON.stringify(rel)) as Relations };
+}
+
+/** 設定から世界を作る。部品を登録し、物を一覧の順に定義から置く。心は札 mind で付く。知識のファイルは先に expandKnowledge で展開しておく。 */
 export function buildFromConfig(config: ScenarioConfig): World {
   if (config.format !== 'skeleton-scenario/1') throw new Error(`unknown scenario format ${String(config.format)}`);
+  const unexpanded = config.things.find((t) => t.knowledge?.length);
+  if (unexpanded) throw new Error(`${unexpanded.id}: knowledge files ${unexpanded.knowledge!.join(', ')} are not expanded (use expandKnowledge before building)`);
   const ms = modulesOf(config);
   const w = new World({ rangeAttrs: config.world?.rangeAttrs ?? ['sight', 'reach', 'smell'], allPairs: config.world?.allPairs ?? false, pairOrder: config.world?.pairOrder ?? 'sorted' });
   for (const d of orderedDefs([...ms.flatMap((m) => m.defs), ...(config.defs ?? [])])) w.addDef(d);

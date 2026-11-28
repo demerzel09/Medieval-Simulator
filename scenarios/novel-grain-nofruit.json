@@ -1,0 +1,44 @@
+{
+  "format": "skeleton-scenario/1",
+  "name": "novel-grain-nofruit",
+  "description": "穀物の場面から実の木と実を除いた場面。食べる手段は穀物を炉で粥にすることだけ。技能の転用・保持の試験で、知識を持って戻る場面。",
+  "modules": [
+    "novel"
+  ],
+  "world": {
+    "days": 30
+  },
+  "things": [
+    {
+      "id": "nature",
+      "def": "nature",
+      "res": {
+        "fruitStock": 99994
+      }
+    },
+    {
+      "id": "home",
+      "def": "home",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "hearth",
+      "def": "hearth",
+      "x": 0,
+      "y": 1
+    },
+    {
+      "id": "field",
+      "def": "field",
+      "x": -40,
+      "y": 0
+    },
+    {
+      "id": "P1",
+      "def": "learner",
+      "x": 0,
+      "y": 0
+    }
+  ]
+}

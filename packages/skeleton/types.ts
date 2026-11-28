@@ -224,3 +224,16 @@ export interface Mind {
   readonly version: string;
   decide(self: ThingSnapshot, now: number): Omit<Extract<InfoEffect, { kind: 'intend' }>, 'kind' | 'person'> | undefined;
 }
+
+/**
+ * 部品の組: 段（果実・穀物・季節・新しい事物・村）が持ち寄る、定義・法則・感覚・記憶の規則・心の種類。段のファイルが自分で書き出し、
+ * 設定（scenario.ts の目録）は組の名を挙げて世界に登録する。組どうしで同じ法則・感覚・記憶・心を持てば、登録のときに重複として止まる。
+ */
+export interface Module {
+  defs: ThingDef[];
+  laws: Law[];
+  senses: Sense[];
+  memories: Memory[];
+  /** 心の種類の名（札 mind の値）→ 作る関数。 */
+  minds: Record<string, () => Mind>;
+}

@@ -1,7 +1,7 @@
 // 実験の世界の一人の歩みを、刻みごとに表示する（docs/RESEARCH.md 10.10 の失敗を調べるため）。
 // 使い方: npx tsx packages/tools/novel-trace.ts 世界 学んだ世界|- 上の層の段 配置 時間 何刻みおき [始める時]
 import { buildNovel, runNovel, portableKnowledge, type NovelName } from '../skeleton/novel.js';
-import { DT, HOUR } from '../skeleton/fruit.js';
+import { DT, HOUR } from '../skeleton/base.js';
 import { readOptions } from '../skeleton/affordance.js';
 const [world, from, metaS, layout, hoursS, everyS, startS] = process.argv.slice(2);
 const meta = Number(metaS);

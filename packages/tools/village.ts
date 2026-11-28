@@ -5,16 +5,10 @@
 //   npx tsx packages/tools/village.ts sum out.jsonl
 // 入れ替わる村は turn-list / turn / turn-sum で同じように走らせる。`npm run village` は使い方を出す（npm の見出しが出力に混じるので、一覧は npx tsx で取る）。
 import { readFileSync } from 'node:fs';
-import { runVillage, runVillageTurnover, type VillageOptions } from '../skeleton/village.js';
+import { VILLAGE_SEEDS, runVillage, runVillageTurnover, villageConditions, type VillageOptions } from '../skeleton/village.js';
 
-/** 本番の比べる条件: 炉の位置 × 村の顔ぶれ（外れ値の人数）× 学び方。歩く費用 5 倍、点数は正味、皆が上手くいっている人に付いて行く。 */
-const learn: Record<string, Partial<VillageOptions>> = { solo: {}, watch: { social: 0.5 }, cmp: { social: 0.5, compare: 1 } };
-const mix: Record<string, number> = { '0out': 0, '1out': 1, '4out': 4 };
-const conds: Record<string, VillageOptions> = {};
-for (const [hn, hearth] of [['near', undefined], ['apart', [25, 25]]] as const)
-  for (const [m, outliers] of Object.entries(mix))
-    for (const [l, v] of Object.entries(learn)) conds[`${hn}_${m}_${l}`] = { n: 4, outliers, need: 1, walk: 5, net: 1, follow: 1, ...(hearth ? { hearth: [...hearth] as [number, number] } : {}), ...v };
-const SEEDS = ['a', 'b', 'c'];
+const conds = villageConditions;
+const SEEDS = VILLAGE_SEEDS;
 
 /** 入れ替わる村の条件: 人数 × 伝わり方（見ない・見る・見て種類の知識を教わる・見て種類と場所を教わる）。 */
 const channels: Record<string, { watch: boolean; teach: number; places?: boolean }> = {

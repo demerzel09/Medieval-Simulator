@@ -7,11 +7,14 @@
 //   保守的な人: 好奇心が弱く（0.05 前後）、空腹でなく良い選択肢も無ければ、家で休む（affRest）。
 // 比べる条件は、見て学ぶか（affSocial）、比べるか（affCompare）、空腹が試しを生むか（affNeed）、歩く費用の倍率。
 
-import type { Relation, Relations, ThingId } from './types.js';
+import type { Module, Relation, Relations, ThingId } from './types.js';
 import type { World } from './world.js';
-import { DAY, DT, place, unitHash, type Placement } from './fruit.js';
+import { DAY, DT, place, unitHash, type Placement } from './base.js';
 import { novelWorld, portableKnowledge, runNovel, seedOn } from './novel.js';
 import { behaviour } from './affordance.js';
+
+/** 村の部品の組（設定の modules の social）: 他の人の振る舞い（意図・相手・栄養）を写す知覚だけ。新しい事物の組（novel）に重ねる。 */
+export const socialModule: Module = { defs: [], laws: [], senses: [behaviour], memories: [], minds: {} };
 
 export interface VillageOptions {
   /** 人数。 */
@@ -43,6 +46,22 @@ export interface VillageOptions {
   seed?: string;
 }
 
+/**
+ * 比べる条件の表（docs/RESEARCH.md 10.10「他人から学び、他人と比べる」）: 炉の位置（near は家の脇、apart は (25,25)）× 村の顔ぶれ（外れ値の人数）
+ * × 学び方（solo は見ない、watch は見て学ぶ、cmp は見て比べる）。どれも 4 人、歩く費用 5 倍、点数は正味、皆が上手くいっている人に付いて行く。
+ * 名は `炉_顔ぶれ_学び方`（例 near_1out_solo）。個性の引き方の種は VILLAGE_SEEDS。
+ */
+export const villageConditions: Record<string, VillageOptions> = (() => {
+  const learn: Record<string, Partial<VillageOptions>> = { solo: {}, watch: { social: 0.5 }, cmp: { social: 0.5, compare: 1 } };
+  const mix: Record<string, number> = { '0out': 0, '1out': 1, '4out': 4 };
+  const out: Record<string, VillageOptions> = {};
+  for (const [hn, hearth] of [['near', undefined], ['apart', [25, 25]]] as const)
+    for (const [m, outliers] of Object.entries(mix))
+      for (const [l, v] of Object.entries(learn)) out[`${hn}_${m}_${l}`] = { n: 4, outliers, need: 1, walk: 5, net: 1, follow: 1, ...(hearth ? { hearth: [...hearth] as [number, number] } : {}), ...v };
+  return out;
+})();
+export const VILLAGE_SEEDS = ['a', 'b', 'c'];
+
 let fruitCulture: Relations | undefined;
 /** 今までの文化: 果実の世界で、試作の心が一人で 10 日に学んだ型（果実を採る、食べる、と試して効かなかったこと）。 */
 export function defaultCulture(): Relations {
@@ -53,7 +72,7 @@ export function defaultCulture(): Relations {
 /** 村の世界を組み立てる。家 (0,0) と炉（既定は (0,1)）、東 40 m に果実の木、西 40 m に畑。人は皆、家の脇から始める。 */
 export function buildVillage(o: VillageOptions): { world: World; people: ThingId[] } {
   const w = novelWorld();
-  w.addSense(behaviour);
+  for (const s of socialModule.senses) w.addSense(s);
   const fruitDays = o.fruitDays ?? 10;
   const items: Placement[] = [
     { id: 'home', def: 'home', x: 0, y: 0 },

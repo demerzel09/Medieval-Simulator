@@ -1,11 +1,11 @@
 // 最小の骨格（全事物の組への Δt の法則、値の四区分、情報層の事象）の検査。
 // docs/DESIGN.md「更新規則と影響範囲」「細部へ降りる前に満たす条件」に対応する。
 import { describe, expect, it } from 'vitest';
-import { World, ForagerMind, seasonMind, textDigest, unitHash, kindModel, treeModel, responsibilities, responsibilityAssigner, winnerAssigner, artAssigner, uncertaintyAssigner, seasonWorld, buildFromConfig, record, registryMismatch, replayRecording, readRecording, runConfig, finalOf, UNRECORDED, buildSeasonScenario, replaySeason, inSeason, predict, BELIEF, beliefOf, binOf, SEASON_YEAR, buildFruitScenario, buildPlacedScenario, buildGrainScenario, fruitWorld, grainWorld, runFruitDays, runGrainDays, replayFruit, massTotal, fruitLaws, fruitDefs, sight, edibleOn, place, seedFruits, DAY, DT, HOUR, KIND } from '../packages/skeleton/index.js';
+import { World, ForagerMind, seasonMind, textDigest, unitHash, kindModel, treeModel, responsibilities, responsibilityAssigner, winnerAssigner, artAssigner, uncertaintyAssigner, seasonWorld, buildFromConfig, record, registryMismatch, replayRecording, readRecording, runConfig, finalOf, UNRECORDED, expandKnowledge, extractKnowledge, buildSeasonScenario, replaySeason, inSeason, predict, BELIEF, beliefOf, binOf, SEASON_YEAR, buildFruitScenario, buildPlacedScenario, buildGrainScenario, fruitWorld, grainWorld, runFruitDays, runGrainDays, replayFruit, massTotal, fruitLaws, fruitDefs, sight, edibleOn, place, seedFruits, DAY, DT, HOUR, KIND } from '../packages/skeleton/index.js';
 import type { ScenarioConfig, ThingSnapshot } from '../packages/skeleton/index.js';
 import { readFileSync } from 'node:fs';
-import { buildNovel } from '../packages/skeleton/novel.js';
-import { buildVillage } from '../packages/skeleton/village.js';
+import { buildNovel, portableKnowledge, runNovel } from '../packages/skeleton/novel.js';
+import { buildVillage, villageConditions } from '../packages/skeleton/village.js';
 
 const res = (t: ThingSnapshot | undefined, r: string): number => t?.res[r] ?? 0;
 const state = (t: ThingSnapshot | undefined, s: string): string => (typeof t?.state[s] === 'string' ? (t!.state[s] as string) : '');
@@ -831,6 +831,7 @@ describe('skeleton: 設定のファイルから世界を作り、記録して再
     'grain-knows': () => buildGrainScenario({ knows: true }).world,
     'season-orchard': () => buildSeasonScenario({ treesPerForest: 1, ripenPerHour: 0.25 }).world,
     'season-forest': () => buildSeasonScenario({ persons: [{ id: 'P1', def: 'patroller' }, { id: 'P2', def: 'patroller', attr: { kindRate: 0, learnRate: 0.5 } }], spreadDays: 3, lifespanDays: 24, sowPerDay: 2 }).world,
+    'novel-grain': () => buildNovel('grain').world,
   };
   const noSeed = (w: World) => JSON.stringify(w.ledger.filter((e) => !('law' in e && e.law === 'seed')));
   const things = (w: World) => JSON.stringify(w.query(() => true).sort((a, b) => (a.id < b.id ? -1 : 1)));
@@ -845,6 +846,56 @@ describe('skeleton: 設定のファイルから世界を作り、記録して再
       expect(noSeed(b), name).toBe(noSeed(a));
       expect(things(b), name).toBe(things(a));
     }
+  }, 60_000);
+
+  it('村の設定のファイル（scenarios/village/）は、村の構築関数と同じ世界になる', () => {
+    for (const [file, cond, seed] of [['near-1out-solo-a', 'near_1out_solo', 'a'], ['apart-1out-watch-a', 'apart_1out_watch', 'a']] as const) {
+      const config = JSON.parse(readFileSync(`scenarios/village/${file}.json`, 'utf8')) as ScenarioConfig;
+      expect(config.modules, file).toEqual(['novel', 'social']);
+      const a = buildVillage({ ...villageConditions[cond]!, seed }).world;
+      const b = buildFromConfig(config);
+      a.run(2 * DAY, DT);
+      b.run(2 * DAY, DT);
+      expect(noSeed(b), file).toBe(noSeed(a));
+      expect(things(b), file).toBe(things(a));
+    }
+  }, 120_000);
+
+  it('技能の転用・保持の試験の場面: 速い大麦は量 1 を 0.1 時間で粥にし、果実のない穀物の場面には木も実も無い', () => {
+    const fast = buildFromConfig(JSON.parse(readFileSync('scenarios/novel-barley-fast.json', 'utf8')) as ScenarioConfig);
+    expect(fast.def('barley').attr['work']).toBe(0.1);
+    expect(fast.def('grain').attr['work']).toBe(1);
+    const nofruit = buildFromConfig(JSON.parse(readFileSync('scenarios/novel-grain-nofruit.json', 'utf8')) as ScenarioConfig);
+    expect(nofruit.query((t) => t.kind === 'tree' || t.kind === 'fruit').length).toBe(0);
+    expect(nofruit.query((t) => t.kind === 'hearth' || t.kind === 'field').length).toBe(2);
+  });
+
+  it('知識のファイル: 記録から取り出した心象を別の設定の人に展開でき、その走行の記録は知識のファイルなしで再生・再実行できる', () => {
+    const read = (name: string) => JSON.parse(readFileSync(`scenarios/${name}.json`, 'utf8')) as ScenarioConfig;
+    // 訓練: 穀物の場面を 2 日。記録を再生して P1 の効き目の型を取り出すと、構築関数で走らせた人の型と同じ
+    const train = record(read('novel-grain'), 2);
+    const k = extractKnowledge(train, 'P1');
+    expect(k.source).toEqual({ scenario: 'novel-grain', ledgerHash: train.final.ledgerHash, person: 'P1', at: 2 * DAY, prefix: 'aff:s:' });
+    expect(Object.keys(k.rel).length).toBeGreaterThan(0);
+    expect(k.rel).toEqual(portableKnowledge(runNovel('grain', 2).world, 'P1'));
+    expect(extractKnowledge(train, 'P1', DAY).rel).not.toEqual(k.rel);
+    // 分岐: 速い大麦の場面の P1 に知識のファイルを挙げる。展開しないと組み立てで止まる
+    const fast = read('novel-barley-fast');
+    const withFile: ScenarioConfig = { ...fast, things: fast.things.map((t) => (t.id === 'P1' ? { ...t, knowledge: ['train.json'] } : t)) };
+    expect(() => buildFromConfig(withFile)).toThrow(/P1: knowledge files train\.json are not expanded/);
+    expect(() => expandKnowledge(withFile, () => ({ format: 'other' }))).toThrow(/not a knowledge file/);
+    const expanded = expandKnowledge(withFile, (file) => (file === 'train.json' ? JSON.parse(JSON.stringify(k)) : undefined));
+    const p1 = expanded.things.find((t) => t.id === 'P1')!;
+    expect(p1.knowledge).toBeUndefined();
+    expect(p1.knowledgeFrom).toEqual([{ file: 'train.json', source: k.source }]);
+    expect(Object.fromEntries(Object.entries(p1.rel ?? {}).filter(([key]) => key.startsWith('aff:s:')))).toEqual(k.rel);
+    // 分岐の走行の記録は、展開した設定を持つので、知識のファイルなしで再生・再実行できる
+    const branch = readRecording(JSON.parse(JSON.stringify(record(expanded, 1))));
+    expect(branch.scenario.things.find((t) => t.id === 'P1')!.knowledgeFrom![0]!.source.ledgerHash).toBe(train.final.ledgerHash);
+    expect(finalOf(replayRecording(branch))).toEqual(branch.final);
+    const rerun = buildFromConfig(branch.scenario);
+    rerun.run(branch.until, branch.dt);
+    expect(finalOf(rerun)).toEqual(branch.final);
   }, 60_000);
 
   it('記録のファイルから再生すると最後の状態と記録が同じになり、部品の版が違えば分かる', () => {

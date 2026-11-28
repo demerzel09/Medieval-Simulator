@@ -1,0 +1,759 @@
+{
+  "format": "skeleton-scenario/1",
+  "name": "village-apart-1out-watch-a",
+  "description": "4 人の村（apart_1out_watch、個性の種 a）。炉は(25, 25)、外れ値 1 人、学び方は見て学ぶ。果実は 10 日だけ実り、その後は穀物を炉で粥にするしかない。",
+  "modules": [
+    "novel",
+    "social"
+  ],
+  "world": {
+    "days": 30
+  },
+  "things": [
+    {
+      "id": "nature",
+      "def": "nature",
+      "res": {
+        "fruitStock": 99952
+      }
+    },
+    {
+      "id": "home",
+      "def": "home",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "hearth",
+      "def": "hearth",
+      "x": 25,
+      "y": 25
+    },
+    {
+      "id": "tree",
+      "def": "tree",
+      "x": 40,
+      "y": 0,
+      "attr": {
+        "cap": 48,
+        "ripenPerHour": 1,
+        "seasonPeriod": 14400000,
+        "seasonStart": 0,
+        "seasonLength": 14400
+      }
+    },
+    {
+      "id": "field",
+      "def": "field",
+      "x": -40,
+      "y": 0,
+      "attr": {
+        "cap": 48,
+        "ripenPerHour": 1
+      }
+    },
+    {
+      "id": "P1",
+      "def": "learner",
+      "x": 0,
+      "y": 0,
+      "attr": {
+        "walkCostPerMeter": 0.0025,
+        "affSocial": 0.5,
+        "affCompare": 0,
+        "affNeed": 1,
+        "affOptions": 16,
+        "affNet": 1,
+        "affFollow": 1,
+        "affCuriosity": 0.8372851177118719
+      },
+      "rel": {
+        "aff:s:pick:fruit": {
+          "n": 60,
+          "s": 60,
+          "u": 0,
+          "st": 0,
+          "y.fruit": 60,
+          "c.fruit": 60,
+          "c.tree": 60,
+          "cs.fruit": 60,
+          "cs.tree": 60,
+          "c.held:fruit": 54,
+          "cs.held:fruit": 54
+        },
+        "aff:s:eat:fruit": {
+          "n": 19,
+          "s": 19,
+          "u": 37,
+          "st": 37,
+          "c.fruit": 3,
+          "c.held:fruit": 19,
+          "c.tree": 5,
+          "cs.fruit": 3,
+          "cs.held:fruit": 19,
+          "cs.tree": 5,
+          "c.home": 4,
+          "cs.home": 4
+        },
+        "aff:s:process:fruit": {
+          "n": 24,
+          "s": 0,
+          "u": 0,
+          "st": 0,
+          "c.held:fruit": 24,
+          "c.tree": 16,
+          "c.home": 8,
+          "c.fruit": 8
+        }
+      }
+    },
+    {
+      "id": "P2",
+      "def": "learner",
+      "x": 0,
+      "y": 0,
+      "attr": {
+        "walkCostPerMeter": 0.0025,
+        "affSocial": 0.5,
+        "affCompare": 0,
+        "affNeed": 1,
+        "affOptions": 16,
+        "affNet": 1,
+        "affFollow": 1,
+        "affCuriosity": 0.059421407338231806,
+        "affRest": 0.0297951271943748
+      },
+      "rel": {
+        "aff:s:pick:fruit": {
+          "n": 60,
+          "s": 60,
+          "u": 0,
+          "st": 0,
+          "y.fruit": 60,
+          "c.fruit": 60,
+          "c.tree": 60,
+          "cs.fruit": 60,
+          "cs.tree": 60,
+          "c.held:fruit": 54,
+          "cs.held:fruit": 54
+        },
+        "aff:s:eat:fruit": {
+          "n": 19,
+          "s": 19,
+          "u": 37,
+          "st": 37,
+          "c.fruit": 3,
+          "c.held:fruit": 19,
+          "c.tree": 5,
+          "cs.fruit": 3,
+          "cs.held:fruit": 19,
+          "cs.tree": 5,
+          "c.home": 4,
+          "cs.home": 4
+        },
+        "aff:s:process:fruit": {
+          "n": 24,
+          "s": 0,
+          "u": 0,
+          "st": 0,
+          "c.held:fruit": 24,
+          "c.tree": 16,
+          "c.home": 8,
+          "c.fruit": 8
+        }
+      }
+    },
+    {
+      "id": "P3",
+      "def": "learner",
+      "x": 0,
+      "y": 0,
+      "attr": {
+        "walkCostPerMeter": 0.0025,
+        "affSocial": 0.5,
+        "affCompare": 0,
+        "affNeed": 1,
+        "affOptions": 16,
+        "affNet": 1,
+        "affFollow": 1,
+        "affCuriosity": 0.027644380601122977,
+        "affRest": 0.02792251404840499
+      },
+      "rel": {
+        "aff:s:pick:fruit": {
+          "n": 60,
+          "s": 60,
+          "u": 0,
+          "st": 0,
+          "y.fruit": 60,
+          "c.fruit": 60,
+          "c.tree": 60,
+          "cs.fruit": 60,
+          "cs.tree": 60,
+          "c.held:fruit": 54,
+          "cs.held:fruit": 54
+        },
+        "aff:s:eat:fruit": {
+          "n": 19,
+          "s": 19,
+          "u": 37,
+          "st": 37,
+          "c.fruit": 3,
+          "c.held:fruit": 19,
+          "c.tree": 5,
+          "cs.fruit": 3,
+          "cs.held:fruit": 19,
+          "cs.tree": 5,
+          "c.home": 4,
+          "cs.home": 4
+        },
+        "aff:s:process:fruit": {
+          "n": 24,
+          "s": 0,
+          "u": 0,
+          "st": 0,
+          "c.held:fruit": 24,
+          "c.tree": 16,
+          "c.home": 8,
+          "c.fruit": 8
+        }
+      }
+    },
+    {
+      "id": "P4",
+      "def": "learner",
+      "x": 0,
+      "y": 0,
+      "attr": {
+        "walkCostPerMeter": 0.0025,
+        "affSocial": 0.5,
+        "affCompare": 0,
+        "affNeed": 1,
+        "affOptions": 16,
+        "affNet": 1,
+        "affFollow": 1,
+        "affCuriosity": 0.057578652258962394,
+        "affRest": 0.01593054092489183
+      },
+      "rel": {
+        "aff:s:pick:fruit": {
+          "n": 60,
+          "s": 60,
+          "u": 0,
+          "st": 0,
+          "y.fruit": 60,
+          "c.fruit": 60,
+          "c.tree": 60,
+          "cs.fruit": 60,
+          "cs.tree": 60,
+          "c.held:fruit": 54,
+          "cs.held:fruit": 54
+        },
+        "aff:s:eat:fruit": {
+          "n": 19,
+          "s": 19,
+          "u": 37,
+          "st": 37,
+          "c.fruit": 3,
+          "c.held:fruit": 19,
+          "c.tree": 5,
+          "cs.fruit": 3,
+          "cs.held:fruit": 19,
+          "cs.tree": 5,
+          "c.home": 4,
+          "cs.home": 4
+        },
+        "aff:s:process:fruit": {
+          "n": 24,
+          "s": 0,
+          "u": 0,
+          "st": 0,
+          "c.held:fruit": 24,
+          "c.tree": 16,
+          "c.home": 8,
+          "c.fruit": 8
+        }
+      }
+    },
+    {
+      "id": "tree/fruit#1",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#2",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#3",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#4",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#5",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#6",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#7",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#8",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#9",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#10",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#11",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#12",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#13",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#14",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#15",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#16",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#17",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#18",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#19",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#20",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#21",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#22",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#23",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "tree/fruit#24",
+      "def": "fruit",
+      "state": {
+        "attachedTo": "tree"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#1",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#2",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#3",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#4",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#5",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#6",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#7",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#8",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#9",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#10",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#11",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#12",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#13",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#14",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#15",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#16",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#17",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#18",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#19",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#20",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#21",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#22",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#23",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    },
+    {
+      "id": "field/grain#24",
+      "def": "grain",
+      "state": {
+        "attachedTo": "field"
+      },
+      "res": {
+        "quantity": 1
+      }
+    }
+  ]
+}
