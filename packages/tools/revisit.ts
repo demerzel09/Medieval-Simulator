@@ -1,9 +1,10 @@
 // 空振りのあとに何を確かめ直すか（docs/NEXT_SESSION.md の D3、latent-state-adaptation の比較案）。
-// 使い方: npx tsx packages/tools/revisit.ts [--train 30] [--days 10] [--fruit 4] [--gap 3] [--variants 0,1] [--out 出力の場所] > 結果.json
+// 使い方: npx tsx packages/tools/revisit.ts [--train 30] [--days 10] [--fruit 4] [--gap 3] [--variants 0:0,1:0,1:1] [--out 出力の場所] > 結果.json
 //   穀物の場面（scenarios/novel-grain）で訓練した知識を持つ一人を、同じ場面に戻す。木は初めの --fruit 日だけ実り、
 //   stop では以後ずっと実らない。gap では --gap 日の空白のあと、また実る（実る時期の札 seasonPeriod・seasonLength）。
 //   どちらも空白が明けるまでは同じ世界なので、同じ初期経験と同じ最初の空振りを持つ。
-//   比べる学び方は、人の札 affEmptyRevisit（0: 空の再訪は増え方の推定に入らない（現行）、1: 空だと確かめた再訪を推定に入れる）。
+//   比べる学び方は「affEmptyRevisit:affCheckLearn」の組。affEmptyRevisit は 0 なら空の再訪は増え方の推定に入らない（現行）、1 なら空だと確かめた
+//   再訪を推定に入れる。affCheckLearn は 0 なら確かめに行く価値は離れた時間で12時間で満額に戻る（現行）、1 なら続いた空振りの数だけ戻る時間を倍々に延ばす。
 // 測るもの（実が止まった時刻より後）: 木に着いた時刻と、そのときの木の実の数・増え方の見込み（aff:h:tree の g.fruit）、空の再訪の数、
 //   木へ向かって歩いた時間と距離、実が戻った後に初めて実を採るまでの遅れ（gap）、別の食べ物（粥）を食べた時刻と数、最低の栄養、生死。
 //   木へ向かう旅ごとに、心が実際に選んだ選択肢で理由を分ける: expect（実が付いていると見込む選択肢 pick:fruit）、check（種類の無い、確かめに行く
@@ -25,7 +26,12 @@ const trainDays = Number(valueOf('train') ?? 30);
 const days = Number(valueOf('days') ?? 10);
 const fruitDays = Number(valueOf('fruit') ?? 4);
 const gapDays = Number(valueOf('gap') ?? 3);
-const variants = (valueOf('variants') ?? '0,1').split(',').map(Number);
+const variants = (valueOf('variants') ?? '0:0,1:0,1:1').split(',').map((v) => {
+  const [emptyRevisit, checkLearn] = v.split(':').map(Number);
+  return { emptyRevisit: emptyRevisit ?? 0, checkLearn: checkLearn ?? 0 };
+});
+type Variant = (typeof variants)[number];
+const tag = (v: Variant) => `e${v.emptyRevisit}c${v.checkLearn}`;
 const out = valueOf('out');
 if (out) mkdirSync(out, { recursive: true });
 
@@ -50,22 +56,22 @@ files.set('revisit-train.knowledge.json', knowledge);
 save('revisit-train.knowledge.json', knowledge);
 
 /** 木の実る時期と、人の学び方を決めた設定。 */
-function configOf(supply: 'stop' | 'gap', variant: number): ScenarioConfig {
+function configOf(supply: 'stop' | 'gap', variant: Variant): ScenarioConfig {
   const base = scene('novel-grain');
   const season = { seasonPeriod: (supply === 'stop' ? 10000 : fruitDays + gapDays) * DAY, seasonStart: 0, seasonLength: fruitDays * DAY };
   return {
     ...base,
-    name: `revisit-${supply}-v${variant}`,
-    description: `木は初めの ${fruitDays} 日だけ実り、${supply === 'stop' ? '以後ずっと実らない' : `${gapDays} 日の空白のあと、また実る`}。人は穀物の場面で ${trainDays} 日学んだ知識を持ち、空の再訪を推定に${variant > 0 ? '入れる' : '入れない（現行）'}。`,
+    name: `revisit-${supply}-${tag(variant)}`,
+    description: `木は初めの ${fruitDays} 日だけ実り、${supply === 'stop' ? '以後ずっと実らない' : `${gapDays} 日の空白のあと、また実る`}。人は穀物の場面で ${trainDays} 日学んだ知識を持ち、空の再訪を推定に${variant.emptyRevisit > 0 ? '入れる' : '入れない（現行）'}。確かめに行く価値は${variant.checkLearn > 0 ? '続いた空振りの数だけ戻るのが遅れる' : '離れた時間で戻る（現行）'}。`,
     things: base.things.map((t) => {
       if (t.id === TREE) return { ...t, attr: { ...(t.attr ?? {}), ...season } };
-      if (t.id === PERSON) return { ...t, attr: { ...(t.attr ?? {}), affEmptyRevisit: variant }, knowledge: ['revisit-train.knowledge.json'] };
+      if (t.id === PERSON) return { ...t, attr: { ...(t.attr ?? {}), affEmptyRevisit: variant.emptyRevisit, affCheckLearn: variant.checkLearn }, knowledge: ['revisit-train.knowledge.json'] };
       return t;
     }),
   };
 }
 
-function runCondition(supply: 'stop' | 'gap', variant: number) {
+function runCondition(supply: 'stop' | 'gap', variant: Variant) {
   const config = configOf(supply, variant);
   save(`${config.name}.json`, config);
   const expanded = expandKnowledge(config, (f) => files.get(f));
@@ -88,8 +94,9 @@ function runCondition(supply: 'stop' | 'gap', variant: number) {
   };
   let last = posOf();
   const mind = new AffordanceMind();
-  const trips: { day: number; reason: string; score: number; info: number; value: number }[] = [];
+  const trips: { day: number; reason: string; score: number; info: number; value: number; empties: number }[] = [];
   let consistent = 0;
+  let firstSeenAfterBack: number | undefined;
   while (w.now + 1e-9 < until) {
     const step = Math.min(DT, until - w.now);
     w.tick(step);
@@ -102,8 +109,10 @@ function runCondition(supply: 'stop' | 'gap', variant: number) {
       if (choice.intent.intent === now.intent && (choice.intent.target ?? '') === now.target && (choice.intent.targetX ?? 0) === now.targetX && (choice.intent.targetY ?? 0) === now.targetY) consistent += 1;
       const b = choice.mode === 'option' ? choice.best : undefined;
       const reason = b ? (b.obj === 'fruit' ? 'expect' : b.obj === '' ? 'check' : `option:${b.act}:${b.obj}`) : choice.mode;
-      trips.push({ day: round(w.now / DAY, 3), reason, score: round(choice.bestScore, 4), info: round(b?.info ?? 0, 4), value: round((b?.ready ?? 0) + (b?.raw ?? 0), 4) });
+      trips.push({ day: round(w.now / DAY, 3), reason, score: round(choice.bestScore, 4), info: round(b?.info ?? 0, 4), value: round((b?.ready ?? 0) + (b?.raw ?? 0), 4), empties: Number(p.rel['aff:h:tree']?.['ce.fruit'] ?? 0) });
     }
+    // 実が戻った後、本人の心象に木の実が初めて写った時刻（見た時刻。採った時刻とは別）。
+    if (firstSeenAfterBack === undefined && w.now >= backAt && Object.values(p.rel).some((e) => e['attachedTo'] === TREE && e['kind'] === 'fruit')) firstSeenAfterBack = w.now;
     if (w.now > stopAt) {
       minNutrition = Math.min(minNutrition, Number(p.res['nutrition'] ?? 0));
       if (atTree && !wasAtTree) {
@@ -131,7 +140,7 @@ function runCondition(supply: 'stop' | 'gap', variant: number) {
   const emptyArrivals = arrivals.filter((a) => a.fruit === 0);
   return {
     supply,
-    variant,
+    variant: tag(variant),
     alive: died === undefined,
     diedDay: died === undefined ? null : round(died / DAY),
     tripsToTreeAfterStop: trips.reduce<Record<string, number>>((m, t) => ({ ...m, [t.reason]: (m[t.reason] ?? 0) + 1 }), {}),
@@ -143,7 +152,10 @@ function runCondition(supply: 'stop' | 'gap', variant: number) {
     lastArrivalDay: arrivals.at(-1)?.day ?? null,
     towardTreeHours: round(towardTreeMinutes / HOUR, 1),
     towardTreeMeters: Math.round(towardTreeMeters),
+    firstFruitSeenAfterReturnHours: supply === 'gap' ? (firstSeenAfterBack === undefined ? null : round((firstSeenAfterBack - backAt) / HOUR, 1)) : undefined,
     firstFruitPickAfterReturnHours: supply === 'gap' ? (firstPickAfterBack === undefined ? null : round((firstPickAfterBack - backAt) / HOUR, 1)) : undefined,
+    checkIntervalsHours: arrivals.slice(1).map((a, i) => round(((a.day - arrivals[i]!.day) * DAY) / HOUR, 1)),
+    maxEmptiesAtDeparture: trips.reduce((m, t) => Math.max(m, t.empties), 0),
     fruitPickedAfterReturn: supply === 'gap' ? fruitPicks.filter((at) => at >= backAt).length : undefined,
     eatenAfterStop: eats.reduce<Record<string, number>>((m, e) => ({ ...m, [e.kind ?? '?']: (m[e.kind ?? '?'] ?? 0) + 1 }), {}),
     firstGruelEatenAfterStopHours: (() => {
@@ -161,7 +173,7 @@ for (const supply of ['stop', 'gap'] as const)
     const r = runCondition(supply, variant);
     conditions.push(r);
     process.stderr.write(
-      `${supply} v${variant}: alive ${r.alive} | trips before supply returns ${JSON.stringify(r.tripsDuringGapOrAfterStop)} (explained ${r.tripsExplainedConsistently}) | arrivals after stop ${r.arrivalsAfterStop} (empty ${r.emptyArrivals}, last day ${r.lastArrivalDay}) | toward tree ${r.towardTreeHours} h ${r.towardTreeMeters} m | ${supply === 'gap' ? `first fruit after return ${r.firstFruitPickAfterReturnHours} h (picked ${r.fruitPickedAfterReturn}) | ` : ''}eaten ${JSON.stringify(r.eatenAfterStop)} | min nutrition ${r.minNutritionAfterStop}\n`,
+      `${supply} ${tag(variant)}: alive ${r.alive} | trips before supply returns ${JSON.stringify(r.tripsDuringGapOrAfterStop)} (explained ${r.tripsExplainedConsistently}, max empties ${r.maxEmptiesAtDeparture}) | arrivals after stop ${r.arrivalsAfterStop} (empty ${r.emptyArrivals}, last day ${r.lastArrivalDay}) | toward tree ${r.towardTreeHours} h ${r.towardTreeMeters} m | ${supply === 'gap' ? `after return: first seen ${r.firstFruitSeenAfterReturnHours} h, first picked ${r.firstFruitPickAfterReturnHours} h (picked ${r.fruitPickedAfterReturn}) | ` : ''}eaten ${JSON.stringify(r.eatenAfterStop)} | min nutrition ${r.minNutritionAfterStop}\n`,
     );
   }
 console.log(JSON.stringify({ trainDays, days, fruitDays, gapDays, knowledgeSource: knowledge.source, conditions }, null, 1));

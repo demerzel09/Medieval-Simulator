@@ -98,4 +98,35 @@ describe('空だと確かめた再訪（札 affEmptyRevisit。docs/NEXT_SESSION.
     expect(g(current)).toBeGreaterThan(0);
     expect(g(counted)!).toBeLessThan(g(current)!);
   }, 60_000);
+
+  it('確かめの学習（札 affCheckLearn）は、空振りが続くと数えを増やし、止まった木へ向かう時間を減らす。札が無ければ数えない', () => {
+    const base = JSON.parse(readFileSync('scenarios/novel-grain.json', 'utf8')) as ScenarioConfig;
+    const make = (checkLearn: number) =>
+      buildFromConfig({
+        ...base,
+        things: base.things.map((t) =>
+          t.id === 'tree'
+            ? { ...t, attr: { ...(t.attr ?? {}), seasonPeriod: 10000 * DAY, seasonStart: 0, seasonLength: DAY } }
+            : t.id === 'P1'
+              ? { ...t, attr: { ...(t.attr ?? {}), affEmptyRevisit: 1, affCheckLearn: checkLearn } }
+              : t,
+        ),
+      });
+    const towardTree = (w: World) => {
+      let minutes = 0;
+      while (w.now < 8 * DAY) {
+        w.tick(DT);
+        const p = w.thing('P1')!;
+        if (w.now > 2 * DAY && p.state['intent'] === 'move' && p.state['target'] === 'tree') minutes += DT;
+      }
+      return minutes;
+    };
+    const fixed = make(0);
+    const learning = make(1);
+    const fixedMinutes = towardTree(fixed);
+    const learningMinutes = towardTree(learning);
+    expect(fixed.thing('P1')!.rel['aff:h:tree']?.['ce.fruit']).toBeUndefined();
+    expect(Number(learning.thing('P1')!.rel['aff:h:tree']?.['ce.fruit'])).toBeGreaterThan(0);
+    expect(learningMinutes).toBeLessThan(fixedMinutes);
+  }, 60_000);
 });

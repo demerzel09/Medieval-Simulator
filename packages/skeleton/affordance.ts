@@ -70,6 +70,8 @@ const knobs = (self: ThingSnapshot) => ({
   watch: attr(self, 'affWatch', 25),
   /** 空だと確かめた再訪を、付いている先の増え方の推定に入れるか（0 は入れない。docs/NEXT_SESSION.md の D3）。 */
   emptyRevisit: attr(self, 'affEmptyRevisit', 0),
+  /** 確かめに行く価値が戻るまでの時間を、続いた空振りの数で倍々に延ばすか（0 は延ばさない。D3 の確かめの価値の更新）。 */
+  checkLearn: attr(self, 'affCheckLearn', 0),
 });
 
 // ---- 知覚: 視界に、見た目の分類 looks を足す ----
@@ -284,7 +286,8 @@ export interface Option {
 export const affordanceMemory: Memory = {
   id: 'affordance',
   // novel-2（2026-11-28）: 札 affEmptyRevisit で、空だと確かめた再訪を増え方の推定に入れられるようにした（既定 0 は novel-1 と同じ振る舞い）。
-  version: 'novel-2',
+  // novel-3（2026-11-29）: 札 affCheckLearn で、確かめに行く価値が戻るまでの時間を、続いた空振りの数で延ばせるようにした（既定 0 は同じ振る舞い）。
+  version: 'novel-3',
   recognize: (self, w, dt) => {
     if (self.attr['affordances'] !== true) return null;
     const k = knobs(self);
@@ -435,9 +438,15 @@ export const affordanceMemory: Memory = {
       const here = Math.hypot(num(e, 'x') - now.x, num(e, 'y') - now.y) <= now.reach;
       const h = self.rel[holderKey(id)];
       const wasHere = num(h, 'here') === 1;
-      if (!here && !wasHere) continue;
       const counts = att.get(id) ?? new Map<string, number>();
-      const fields: Relation = { here: here ? 1 : 0 };
+      // 続いた空振りの数え（札 affCheckLearn が正のとき）: 数えていた種類がまた見えたら（離れた所からでも）、数えを 0 に戻す。
+      const resets: Relation = {};
+      if (k.checkLearn > 0) for (const f of Object.keys(h ?? {})) if (f.startsWith('ce.') && num(h, f) > 0 && counts.has(f.slice(3))) resets[f] = 0;
+      if (!here && !wasHere) {
+        if (Object.keys(resets).length) out[holderKey(id)] = { ...(h ?? {}), ...resets };
+        continue;
+      }
+      const fields: Relation = { here: here ? 1 : 0, ...resets };
       if (here) {
         for (const [kind, n] of counts) {
           const prev = num(h, `n.${kind}`, -1);
@@ -464,6 +473,14 @@ export const affordanceMemory: Memory = {
             const sumT = num(h, `gt.${kind}`) + (w.now - gone);
             fields[`gt.${kind}`] = sumT;
             fields[`g.${kind}`] = num(h, `gn.${kind}`) / sumT;
+          }
+        }
+        // 続いた空振り（札 affCheckLearn が正のとき）: 以前この先で見た種類が、着いた刻みに手の届く所で一つも見えなければ、一回と数える（一度の滞在で一回）。
+        if (k.checkLearn > 0 && !wasHere) {
+          for (const f of Object.keys(h ?? {})) {
+            if (!f.startsWith('m.')) continue;
+            const kind = f.slice(2);
+            if (!counts.has(kind)) fields[`ce.${kind}`] = num(h, `ce.${kind}`) + 1;
           }
         }
         for (const f of Object.keys(h ?? {})) if (f.startsWith('n.') && !counts.has(f.slice(2))) fields[f] = 0;
@@ -862,7 +879,9 @@ function options(self: ThingSnapshot, now: Now, att: Map<ThingId, Map<string, nu
         if (h[`g.${kind}`] === undefined) unknown = Math.max(unknown, est.value(kind) + (now.held.has(kind) ? 0 : est.valueAsTool(kind)));
       }
       // 慣れは時とともに薄れる（馴化の自然な回復）: 何も無かった先も、離れていた時間に応じて小さく確かめる価値が戻る。
-      const recovered = k.curiosity * 0.25 * Math.min(1, (t - leftAt) / (12 * HOUR));
+      // 札 affCheckLearn が正なら、戻るまでの時間を、この先で続いた空振りの数（種類ごとの最大）だけ倍々に延ばす。
+      const empties = k.checkLearn > 0 ? Math.max(0, ...Object.keys(h).filter((f) => f.startsWith('ce.')).map((f) => num(h, f))) : 0;
+      const recovered = k.curiosity * 0.25 * Math.min(1, (t - leftAt) / (12 * HOUR * 2 ** empties));
       const info = Math.max(recovered, unknown > 0 ? k.curiosity * 0.5 * Math.min(1, (t - leftAt) / (6 * HOUR)) * Math.min(1, unknown) : 0);
       if (info > 0) out.push({ act: 'pick', obj: '', target: id, tx: num(e, 'x'), ty: num(e, 'y'), food: 0, ready: 0, raw: 0, info, ticks, intent: 'move', keep: false });
     }
