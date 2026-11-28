@@ -164,6 +164,7 @@ function runCondition(supply: 'stop' | 'gap', variant: Variant) {
     })(),
     minNutritionAfterStop: round(minNutrition),
     arrivals,
+    trips,
   };
 }
 
