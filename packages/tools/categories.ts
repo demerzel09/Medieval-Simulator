@@ -41,16 +41,21 @@ export const opaque: Naming = {
   id: (i) => (i.startsWith('s') ? `o${i.slice(1)}` : i.startsWith('t-') ? `p-${i.slice(2)}` : i === 'rack1' ? 'b1' : i === 'rack2' ? 'b2' : i),
 };
 
+/** 素材の個体を置く。各特徴に ±0.01 の決まった揺らぎ（識別子から）を足す。 */
+export function placeMaterial(id: string, material: string, holder: string): PlacedThing {
+  const d = materialDefs.find((m) => m.name === material)!;
+  const attr: Record<string, number> = {};
+  for (const f of FEATURES) attr[f] = (d.attr![f] as number) + 0.02 * unitHash(`${id}:${f}`, 0) - 0.01;
+  return { id, def: material, attr, state: { attachedTo: holder } };
+}
+
 /** 系列と方式から設定を作る。素材の個体は、各特徴に ±0.01 の決まった揺らぎ（識別子から）を足して、棚 rack1 に出す順に置く。 */
 export function sequenceConfig(seq: Sequence, spec: MethodSpec, naming: Naming = plain): { config: ScenarioConfig; materialOf: Map<string, string> } {
-  const base = new Map(materialDefs.map((d) => [d.name, d]));
   const materialOf = new Map<string, string>();
   const item = (id: string, material: string, holder: string): PlacedThing => {
-    const d = base.get(material)!;
-    const attr: Record<string, number> = {};
-    for (const f of FEATURES) attr[f] = (d.attr![f] as number) + 0.02 * unitHash(`${id}:${f}`, 0) - 0.01;
+    const t = placeMaterial(id, material, holder);
     materialOf.set(naming.id(id), material);
-    return { id: naming.id(id), def: naming.def(material), attr, state: { attachedTo: naming.id(holder) } };
+    return { ...t, id: naming.id(id), def: naming.def(material), state: { attachedTo: naming.id(holder) } };
   };
   const things: PlacedThing[] = [
     { id: 'nature', def: 'nature' },
