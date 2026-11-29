@@ -8,8 +8,11 @@
 //       split（候補2）: いま最も近いまとまりが同じなら 1。確かめたまとまりの見込みから大きく外れた一回で、その個体の所に新しいまとまりを作る。
 //       mix（候補1）: 特徴の距離 d に対して exp(−c·d)。まとまりを作らない。
 //     表出は、個体ごとの見込み（刻みの数）と、それを支える経験の量（重みの和）と、その個体に続けた刻みの数。
+//     自分でやめた一回は「完成までに b 刻みより長い」という下限として記録する（対話7 第5往復）。札 catCensor を持つ人だけが、下限を見込みに使う:
+//     同じ重みで広げ、b より長くかかった完成の記録へ割り振り、説明できない分は表出の u として残す。
 //   心 ChoiceMind（対話7 第4往復）: 台本の棚に物があれば台本と同じく採り、無ければ選ぶ棚の中から、表出だけを読んで選ぶ。
 //     変換は全方式で共通（judge）: 自分の経験の割合、使う見込み、棚の点数、続ける上限。上限に達した加工はやめ、脇置きへしまう。
+//     説明できない下限の重み u は、経験の無い分と同じに扱う（u = 0 なら第4往復の変換と同じ）。
 // 読むのは自分の写し（意図・相手・知覚した物）だけで、世界の真実は読まない。値はすべて仮の比較条件である。
 
 import type { Memory, Mind, Module, Relation, Relations, Sense, ThingDef, ThingId, ThingSnapshot } from './types.js';
@@ -72,10 +75,14 @@ const attachedIn = (self: ThingSnapshot, holder: string): ThingId[] =>
     .map(([id]) => id)
     .sort();
 
-/** 共通の変換の結果: 表出の見込み d（無ければ NaN）、経験の量 w、続けた刻み e、自分の経験の割合 q、使う見込み D、棚の点数、続ける上限（刻み）。 */
+/**
+ * 共通の変換の結果: 表出の見込み d（無ければ NaN）、経験の量 w、説明できない下限の重み u、続けた刻み e、自分の経験の割合 q、使う見込み D、
+ * 棚の点数、続ける上限（刻み）。
+ */
 export interface Judgement {
   d: number;
   w: number;
+  u: number;
   e: number;
   q: number;
   D: number;
@@ -84,9 +91,9 @@ export interface Judgement {
 }
 
 /**
- * 共通の変換（心の側。全方式で同じ。対話7 第4往復で事前に決めた形）。記憶が書いた表出（見込み d、経験の量 w、続けた刻み e）と、
- * 完了した加工すべての平均 d₀ だけを読む。
- *   q = w / (w + K)（当たる確率ではなく、見込みのうち自分の経験が占める割合）。D = (w·d + K·d₀) / (w + K)（経験が無ければ d₀）。
+ * 共通の変換（心の側。全方式で同じ。対話7 第4往復で事前に決めた形に、第5往復で u を足した）。記憶が書いた表出（見込み d、経験の量 w、
+ * 説明できない下限の重み u、続けた刻み e）と、完了した加工すべての平均 d₀ だけを読む。u は経験の無い分（K）と同じに扱う。
+ *   q = w / (w + K + u)（当たる確率ではなく、見込みのうち自分の経験が占める割合）。D = (w·d + (K + u)·d₀) / (w + K + u)（経験が無ければ d₀）。
  *   棚の点数 = 1/D + β·(1 − q)（一刻みあたりの食べ物と、確かめる価値）。続ける上限 L = D·(1 + τ/q)（q = 0 なら上限なし、安全のため cap で打ち切る）。
  * 値は人の札: chooseK（K、既定 1）、chooseInfo（β、0.1）、chooseTol（τ、0.5）、chooseCap（打ち切りの刻み、144 = 1 日）。
  */
@@ -99,14 +106,16 @@ export function judge(self: ThingSnapshot, id: ThingId): Judgement {
   const dRaw = num(x, 'd', -1);
   const d = dRaw >= 0 ? dRaw : Number.NaN;
   const w = num(x, 'w');
+  const u = num(x, 'u');
   const e = num(x, 'e');
   const d0Raw = num(self.rel[PRIOR], 'd', -1);
   const d0 = d0Raw >= 0 ? d0Raw : Number.NaN;
-  const q = w > 0 ? w / (w + K) : 0;
-  const D = w > 0 && Number.isFinite(d) ? (Number.isFinite(d0) ? (w * d + K * d0) / (w + K) : d) : d0;
+  const unknown = K + u;
+  const q = w > 0 ? w / (w + unknown) : 0;
+  const D = w > 0 && Number.isFinite(d) ? (Number.isFinite(d0) ? (w * d + unknown * d0) / (w + unknown) : d) : d0;
   const score = (Number.isFinite(D) && D > 0 ? 1 / D : 0) + beta * (1 - q);
   const limit = q > 0 && Number.isFinite(D) ? Math.min(cap, D * (1 + tau / q)) : cap;
-  return { d, w, e, q, D, score, limit };
+  return { d, w, u, e, q, D, score, limit };
 }
 
 /**
@@ -174,11 +183,14 @@ const settings = (self: ThingSnapshot) => ({
   sharpness: attr(self, 'catSharp', 30),
   /** 候補2の途中判定（札 catEarly）: 続いている一回の刻みが、見込みの (1 + 外れの幅) 倍を超えた時点で外れとみなす。既定は終わった一回だけで判定する。 */
   early: self.attr['catEarly'] === true,
+  /** 下限を見込みに使う（札 catCensor。対話7 第5往復の案2）。記録は札によらず同じ。 */
+  censor: self.attr['catCensor'] === true,
 });
 
 /**
  * 個体の記録: 初めて見たときの特徴、完了した加工の数・刻みの和・二乗の和、終わらなかった一回の数と、その経過（刻みの和。完了したら 0 に戻し、
- * 完了した一回の刻みに含める）、見たときに決めたまとまり、種類の名（参照だけ）。
+ * 完了した一回の刻みに含める）、下限 lb（自分でやめた時点の経過。完成までにこれより長くかかる。0 は無し。完了したら 0 に戻す）、
+ * 見たときに決めたまとまり、種類の名（参照だけ）。
  */
 export interface Individual {
   id: ThingId;
@@ -188,6 +200,7 @@ export interface Individual {
   sq: number;
   inc: number;
   part: number;
+  lb: number;
   sightGroup: number;
   kind: string;
 }
@@ -219,10 +232,11 @@ const readIndividual = (id: ThingId, e: Relation): Individual => ({
   sq: num(e, 'sq'),
   inc: num(e, 'inc'),
   part: num(e, 'part'),
+  lb: num(e, 'lb'),
   sightGroup: num(e, 'g', -1),
   kind: str(e, 'kind'),
 });
-const writeIndividual = (r: Individual): Relation => ({ ...r.f, n: r.n, sum: r.sum, sq: r.sq, inc: r.inc, part: r.part, g: r.sightGroup, kind: r.kind });
+const writeIndividual = (r: Individual): Relation => ({ ...r.f, n: r.n, sum: r.sum, sq: r.sq, inc: r.inc, part: r.part, lb: r.lb, g: r.sightGroup, kind: r.kind });
 const readGroup = (n: number, e: Relation): Group => ({ n, founder: str(e, 'founder'), f: featuresOf(e), at: num(e, 'at'), by: str(e, 'by') === 'split' ? 'split' : 'sight' });
 const writeGroup = (g: Group): Relation => ({ ...g.f, founder: g.founder, at: g.at, by: g.by });
 
@@ -277,34 +291,68 @@ export interface Expectation {
   ticks: number;
   evidence: number;
 }
-function expectationFor(i: Individual, all: Iterable<Individual>, weight: (i: Individual, j: Individual) => number): Expectation {
+/** 見込みの中身: 見込みと経験の量（下限を割り振った分を含む）、完了だけの重みつきの回数、説明できない下限の重み。 */
+interface Pooled extends Expectation {
+  completed: number;
+  unexplained: number;
+}
+/**
+ * 個体 i の見込み。方式の重みを、完了の記録に掛けて平均する。censor のときは下限にも同じ重みを掛け、その下限より長くかかった完了の記録へ、
+ * それぞれの重みの比で割り振る（打ち切りのある観測の、右への再配分と同じ形）。割り振る先が無い下限の重みは unexplained に残す。
+ */
+function expectationFor(i: Individual, all: Iterable<Individual>, weight: (i: Individual, j: Individual) => number, censor = false): Pooled {
   let sum = 0;
   let n = 0;
+  const done: { t: number; w: number }[] = [];
+  const bounds: { b: number; w: number }[] = [];
   for (const j of all) {
-    if (j.n <= 0) continue;
+    if (j.n <= 0 && !(censor && j.lb > 0)) continue;
     const w = weight(i, j);
     if (w <= 0) continue;
-    sum += w * j.sum;
-    n += w * j.n;
+    if (j.n > 0) {
+      sum += w * j.sum;
+      n += w * j.n;
+      done.push({ t: j.sum / j.n, w: w * j.n });
+    }
+    if (censor && j.lb > 0) bounds.push({ b: j.lb, w });
   }
-  return { ticks: n > 0 ? sum / n : Number.NaN, evidence: n };
+  const completed = n;
+  let unexplained = 0;
+  for (const { b, w } of bounds) {
+    let over = 0;
+    let overSum = 0;
+    for (const d of done) {
+      if (d.t <= b) continue;
+      over += d.w;
+      overSum += d.w * d.t;
+    }
+    if (over > 0) {
+      sum += (w * overSum) / over;
+      n += w;
+    } else unexplained += w;
+  }
+  return { ticks: n > 0 ? sum / n : Number.NaN, evidence: n, completed, unexplained };
 }
 
 /**
  * 記憶の規則 categories（札 catMethod を持つ人に、一刻みに一度働く）。順は、
  *   1. 見たときの記録: 特徴を持つ物を初めて見たら、個体の記録を作り、見た目でまとめる（創始の個体まで catSight 未満の最も近いまとまりへ。無ければ新しいまとまり）。
  *   2. 加工の一回の数え: いまの意図が加工で、相手を手に持っていれば続き。前の刻みに加工していた相手が手を離れたら、一回が終わった。
- *      相手が心象から消え、前の刻みに無かった物が手に現れていれば完成（経過と合わせた刻みの数を個体に足す）。そうでなければ結果が見えなかった一回として、
- *      経過を残す。意図か相手が変わったら中断で、これも経過を残す。
+ *      相手が心象から消え、前の刻みに無かった物が手に現れていれば完成（経過と合わせた刻みの数を個体に足し、下限を消す）。そうでなければ
+ *      結果が見えなかった一回として、経過を残す。意図か相手が変わったら中断で、これも経過を残す。中断の時点で相手がまだ見えていれば、
+ *      自分でやめた一回として、経過を下限にする。
  *   3. 候補2の外れ: 終わった一回を足す前に、その個体が属するまとまりの見込みと比べ、確かめたまとまり（完了 catMin 回以上）から catTol を超えて外れていれば、
  *      その個体の特徴の所に新しいまとまりを作る。途中判定（札 catEarly）では、続いている一回の経過が見込みの (1 + catTol) 倍を超えた時点でも作る。
- *   4. 表出: 心象に写っているか記録のある個体ごとに、見込み、経験の量、その個体に続けた刻みの数を書く。どの物かを問わない完了の平均も書く。
+ *      下限を使う人（札 catCensor）では、自分でやめた一回の下限が見込みの (1 + catTol) 倍を超えたときも作る。
+ *   4. 表出: 心象に写っているか記録のある個体ごとに、見込み、経験の量、説明できない下限の重み、その個体に続けた刻みの数を書く。
+ *      どの物かを問わない完了の平均も書く（下限は入れない）。
  */
 export const categoryMemory: Memory = {
   id: 'categories',
   // cat-2（対話7 第4往復）: 完成をできた物が手に現れたことで確かめ、終わらなかった一回の経過を残し、表出に続けた刻みと事前の見込みを足した。
   // 候補2の途中判定（札 catEarly）を足した。台本の比較の見込みは cat-1 と同じ。
-  version: 'cat-2',
+  // cat-3（対話7 第5往復）: 自分でやめた一回の下限を記録し、札 catCensor の人だけが見込みに使う。札が無ければ表出の d・w は cat-2 と同じで、u は 0。
+  version: 'cat-3',
   recognize: (self, clock) => {
     const s = settings(self);
     if (!(['kind', 'fixed', 'split', 'mix'] as string[]).includes(s.method)) return null;
@@ -323,7 +371,7 @@ export const categoryMemory: Memory = {
       const e = self.rel[id]!;
       const f = featuresOf(e);
       if (individuals.has(id) || Object.keys(f).length === 0) continue;
-      const r: Individual = { id, f, n: 0, sum: 0, sq: 0, inc: 0, part: 0, sightGroup: -1, kind: str(e, 'kind') };
+      const r: Individual = { id, f, n: 0, sum: 0, sq: 0, inc: 0, part: 0, lb: 0, sightGroup: -1, kind: str(e, 'kind') };
       const near = nearestGroup(f, groups);
       r.sightGroup = near && distance(f, near.f) < s.sightRadius ? near.n : addGroup(r, 'sight').n;
       individuals.set(id, r);
@@ -342,11 +390,11 @@ export const categoryMemory: Memory = {
       .map(([id]) => id)
       .sort();
     const holding = (id: ThingId) => self.rel[id]?.['attachedTo'] === self.id;
-    const expectationOfGroup = (r: Individual): Expectation | undefined => {
+    const expectationOfGroup = (r: Individual): Pooled | undefined => {
       const g = nearestGroup(r.f, groups);
       if (!g) return undefined;
       const members = [...individuals.values()].filter((j) => nearestGroup(j.f, groups)?.n === g.n);
-      return expectationFor(r, members, () => 1);
+      return expectationFor(r, members, () => 1, s.censor);
     };
     const sameBout = boutTarget !== '' && intent === 'process' && target === boutTarget;
     const prev = boutTarget !== '' ? individuals.get(boutTarget) : undefined;
@@ -357,12 +405,13 @@ export const categoryMemory: Memory = {
         const t = prev.part + boutTicks + 1;
         if (s.method === 'split') {
           const ex = expectationOfGroup(prev);
-          if (ex && ex.evidence >= s.minBouts && Math.abs(t - ex.ticks) > s.tolerance * ex.ticks) addGroup(prev, 'split');
+          if (ex && ex.completed >= s.minBouts && Math.abs(t - ex.ticks) > s.tolerance * ex.ticks) addGroup(prev, 'split');
         }
         prev.n += 1;
         prev.sum += t;
         prev.sq += t * t;
         prev.part = 0;
+        prev.lb = 0;
       } else {
         // 結果が見えなかった（手放した、取られた、見えなくなった）。経過を残す。
         prev.inc += 1;
@@ -370,9 +419,16 @@ export const categoryMemory: Memory = {
       }
       out[recKey(boutTarget)] = writeIndividual(prev);
     } else if (prev && !sameBout) {
-      // 中断: 意図か相手が変わった。経過を残す。
+      // 中断: 意図か相手が変わった。経過を残す。相手がまだ見えていれば、自分でやめた一回として、経過を下限にする。
       prev.inc += 1;
       prev.part += boutTicks;
+      if (boutTarget in self.rel) {
+        if (s.method === 'split' && s.censor) {
+          const ex = expectationOfGroup(prev);
+          if (ex && ex.completed >= s.minBouts && prev.part > (1 + s.tolerance) * ex.ticks) addGroup(prev, 'split');
+        }
+        prev.lb = prev.part;
+      }
       out[recKey(boutTarget)] = writeIndividual(prev);
     }
     let nextBout: Relation = { t: '', n: 0, h: heldNow.join('|') };
@@ -382,7 +438,7 @@ export const categoryMemory: Memory = {
       if (s.method === 'split' && s.early) {
         const r = individuals.get(target)!;
         const ex = expectationOfGroup(r);
-        if (ex && ex.evidence >= s.minBouts && r.part + n > (1 + s.tolerance) * ex.ticks) addGroup(r, 'split');
+        if (ex && ex.completed >= s.minBouts && r.part + n > (1 + s.tolerance) * ex.ticks) addGroup(r, 'split');
       }
     }
     out[BOUT] = nextBout;
@@ -393,9 +449,9 @@ export const categoryMemory: Memory = {
     let allSum = 0;
     let allN = 0;
     for (const r of individuals.values()) {
-      const ex = expectationFor(r, individuals.values(), weight);
+      const ex = expectationFor(r, individuals.values(), weight, s.censor);
       const e = r.part + (nextBout['t'] === r.id ? num(nextBout, 'n') : 0);
-      out[viewKey(r.id)] = { d: Number.isFinite(ex.ticks) ? ex.ticks : -1, w: ex.evidence, e };
+      out[viewKey(r.id)] = { d: Number.isFinite(ex.ticks) ? ex.ticks : -1, w: ex.evidence, u: ex.unexplained, e };
       allSum += r.sum;
       allN += r.n;
     }
