@@ -3,6 +3,7 @@
 //   急変（A×8 → Z×8 → A×4）と段階（A×8 → B1×4 → B2×4 → B3×4 → Z×8 → A×4）の二つの系列を、台本の心で、記憶の方式だけを替えて走らせる。
 //   方式: 参照 kind（種類の名で数える）、対照 fixed（見たときのまとまりを固定）、候補2 split（確かめた外れで分ける）、候補1 mix（c = 10・30・100）。
 //   読むもの: 試験用の個体 A′・Z′（台本は触れない）の見込みを、加工の一回が終わるごとに。まとまりの数。素材ごとの観測回数と実際の刻みの数。
+//   対話7 E4 の一つ目で足したもの: 中間の特徴の試験個体 M′（素材 B2 と同じ定義、色合い 0.36。急変の系列では一度も経験しない特徴）と、見込みを支える経験の量。
 //   確かめ: 方式の間で世界の出来事の列（ledgerHash）と本人に届いた知覚の列が一致すること。定義の名と識別子を意味の無い名に替えても見込みが変わらないこと。
 import { writeFileSync } from 'node:fs';
 import { DT, buildFromConfig, finalOf, textDigest, unitHash, type PlacedThing, type ScenarioConfig, type ThingDef } from '../skeleton/index.js';
@@ -27,7 +28,7 @@ export const METHODS: MethodSpec[] = [
   { label: 'mix c=100', method: 'mix', attr: { catSharp: 100 } },
 ];
 const FEATURES = ['f.hue', 'f.size', 'f.sheen'];
-const PROBES: [id: string, material: string][] = [['t-A', 'matA'], ['t-Z', 'matZ']];
+const PROBES: [id: string, material: string][] = [['t-A', 'matA'], ['t-M', 'matB2'], ['t-Z', 'matZ']];
 
 /** 名の付け替え（定義の名と識別子を意味の無い名にする確かめ）。既定は付け替えない。 */
 export interface Naming {
@@ -86,6 +87,8 @@ export interface RunResult {
   bouts: BoutLog[];
   interrupted: number;
   groupsAtEnd: number;
+  /** 終わりに試験用の個体が属するまとまりの、創始の個体の素材（まとまりを持たない方式は null）。 */
+  probeFounders: Record<string, string | null>;
 }
 
 /** 一つの系列を一つの方式で、台本が終わるまで（最大 5 日）一刻みずつ走らせる。 */
@@ -120,12 +123,19 @@ export function runSequence(seq: Sequence, spec: MethodSpec, naming: Naming = pl
     if (done) break;
   }
   const rep = inspectCategories(w.thing('P1')!);
-  return { ledgerHash: finalOf(w).ledgerHash, perceptionHash, bouts, interrupted: rep.individuals.reduce((s, r) => s + r.inc, 0), groupsAtEnd: rep.groups.length };
+  const probeFounders: RunResult['probeFounders'] = {};
+  for (const [j, id] of probeIds.entries()) {
+    const g = rep.groups.find((x) => x.n === rep.groupOf(id));
+    probeFounders[PROBES[j]![0]] = g ? (materialOf.get(g.founder) ?? g.founder) : null;
+  }
+  return { ledgerHash: finalOf(w).ledgerHash, perceptionHash, bouts, interrupted: rep.individuals.reduce((s, r) => s + r.inc, 0), groupsAtEnd: rep.groups.length, probeFounders };
 }
 
 // ---- 走らせて表にする ----
 
 const fmt = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(1));
+/** 見込み（経験の量）。 */
+const fmtEx = (p: { ticks: number | null; evidence: number } | undefined) => (p ? `${fmt(p.ticks)}（${p.evidence < 0.05 && p.evidence > 0 ? p.evidence.toExponential(0) : p.evidence.toFixed(1)}）` : '—');
 
 function summarize(seqName: string, results: Map<string, RunResult>) {
   const first = [...results.values()][0]!;
@@ -146,6 +156,16 @@ function summarize(seqName: string, results: Map<string, RunResult>) {
     const lastZ = zBouts[zBouts.length - 1];
     const last = r.bouts[r.bouts.length - 1];
     lines.push(`| ${label} | ${fmt(zAt(1))} | ${fmt(zAt(2))} | ${fmt(zAt(4))} | ${fmt(zAt(8))} | ${fmt(lastZ?.probes['t-A']?.ticks)} | ${fmt(last?.probes['t-A']?.ticks)} | ${label.startsWith('fixed') || label.startsWith('split') ? r.groupsAtEnd : '—'} |`);
+  }
+  // まだ試していない中間の個体 M′ の見込みと、各見込みを支える経験の量（重みつきの回数）。M′ を加工すれば 13 刻みかかる（素材 B2）。
+  lines.push('');
+  lines.push('| 方式 | M′ Aの終わり | M′ Zの終わり | M′ 最後 | Z′ 最後 | A′ 最後 | M′ のまとまりの創始 |');
+  lines.push('|---|---|---|---|---|---|---|');
+  for (const [label, r] of results) {
+    const endA = r.bouts[r.bouts.findIndex((b) => b.material !== 'matA') - 1];
+    const lastZ = r.bouts.filter((b) => b.material === 'matZ').at(-1);
+    const last = r.bouts.at(-1);
+    lines.push(`| ${label} | ${fmtEx(endA?.probes['t-M'])} | ${fmtEx(lastZ?.probes['t-M'])} | ${fmtEx(last?.probes['t-M'])} | ${fmtEx(last?.probes['t-Z'])} | ${fmtEx(last?.probes['t-A'])} | ${r.probeFounders['t-M'] ?? '—'} |`);
   }
   return lines.join('\n');
 }

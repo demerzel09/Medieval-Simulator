@@ -39,4 +39,16 @@ describe('categories: 台本の心で、記憶の方式だけを替える', () =
     expect(fixed.groupsAtEnd).toBe(fixed.bouts[0]!.groups);
     expect(fixed.bouts[fixed.bouts.length - 1]!.probes['t-A']!.ticks).toBeGreaterThan(7);
   });
+
+  it('まだ試していない中間の個体 M′: 候補2は一つのまとまりに丸ごと入れ、鋭い候補1は経験の量の小さい見込みを出す（対話7 E4）', () => {
+    const last = (l: string) => runSequence(SEQUENCES['abrupt']!, spec(l)).bouts.at(-1)!.probes;
+    const split = last('split');
+    // 候補2: M′ の見込みと経験の量は、A′ か Z′ のどちらかと同じ（どちらかのまとまりに丸ごと入る）
+    expect([split['t-A'], split['t-Z']].map((p) => JSON.stringify(p))).toContain(JSON.stringify(split['t-M']));
+    // 鋭い候補1: 見込みは A と Z の間にあり、それを支える経験の量は、どちらの試験個体よりもずっと小さい
+    const mix = last('mix c=100');
+    expect(mix['t-M']!.ticks!).toBeGreaterThan(7);
+    expect(mix['t-M']!.ticks!).toBeLessThan(19);
+    expect(mix['t-M']!.evidence).toBeLessThan(0.1 * Math.min(mix['t-A']!.evidence, mix['t-Z']!.evidence));
+  });
 });
