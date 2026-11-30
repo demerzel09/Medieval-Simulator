@@ -2,7 +2,8 @@
 // （docs/DIALOGUE_NEXT_SESSION.md 対話7 第7往復）。世界にも心にも書かない。計測は一刻みごとの読み取りと、記録（ledger）の読み取りだけ。
 // 使い方:
 //   npx tsx packages/tools/village-turnover.ts draws <構成> <種>            … 引いた個性だけを出す（走らせない）
-//   npx tsx packages/tools/village-turnover.ts run <構成> <伝わり方> <種>    … 一走行の記録を JSON 一行で出す（約 4 分）
+//   npx tsx packages/tools/village-turnover.ts run <構成> <伝わり方> <種> [来方] … 一走行の記録を JSON 一行で出す（約 4〜8 分）。来方は none（既定）か fruit4（果実 4 個を持って来る）
+//   npx tsx packages/tools/village-turnover.ts trace <out.jsonl> <走行の名の一部> <人>  … 一人の読み取り（選び方・見たもの・加工の見込みの出来事）
 //   npx tsx packages/tools/village-turnover.ts list                         … 走行の一覧（構成 伝わり方 種）
 //   npx tsx packages/tools/village-turnover.ts sum <out.jsonl>              … まとめの表
 // 並べて走らせる:
@@ -10,7 +11,8 @@
 // 構成: base（今の外れ値 1 人と保守的な人。入れ替わりで来る人は保守的）、random（最初の 4 人も来る人も同じ分布から引く。drawPersonality）。
 // 伝わり方: watch（見た数えの重み 0.5）、teach（加えて、来た時に最も栄養の良い人の自分の数えを 0.5 倍の見た数えとして受け取る）。
 import { readFileSync } from 'node:fs';
-import { DAY, finalOf, textDigest, unitHash, type Relation, type Relations, type ThingId } from '../skeleton/index.js';
+import { DAY, finalOf, textDigest, unitHash, type Relation, type Relations, type ThingId, type ThingSnapshot } from '../skeleton/index.js';
+import { AffordanceMind, inspectEstimates } from '../skeleton/affordance.js';
 import type { World } from '../skeleton/world.js';
 import { PERSONALITY_DRAW, defaultCulture, drawPersonality, runVillageTurnover, villageOutcome, type VillageOptions } from '../skeleton/village.js';
 
@@ -51,9 +53,28 @@ function draws(comp: string, seed: string) {
 type Stage = 'knowsGrain' | 'knowsFieldGrain' | 'pickedGrain' | 'atHearthWithGrain' | 'intendProcess' | 'progressed' | 'made' | 'ateOwnGruel';
 const STAGES: Stage[] = ['knowsGrain', 'knowsFieldGrain', 'pickedGrain', 'atHearthWithGrain', 'intendProcess', 'progressed', 'made', 'ateOwnGruel'];
 
-function run(comp: string, channel: string, seed: string) {
+/** 来た人が手に持って来る食べ物（対話7 第8往復）。none は今の来方。fruit4 は、扱いを知っている果実 4 個（歩く費用 5 倍で一日に要るほど）。 */
+const ARRIVALS: Record<string, { def: string; count: number } | undefined> = { none: undefined, fruit4: { def: 'fruit', count: 4 } };
+
+/** 第8往復の読み取り: 心の選び方（付いて行く相手）、本人の心象に届いた他人の行為、加工の見込みの出来事、数えの変わり目。 */
+type Readout = {
+  checked: number;
+  consistent: number;
+  /** 心が空腹と見た刻みの数（選ぶ段の hungry）。 */
+  hungry: number;
+  mode: Record<string, number>;
+  leader: Record<string, number>;
+  saw: Record<string, number>;
+  sawBy: Record<string, number>;
+  firsts: Record<string, number>;
+  events: { at: number; ev: string; [k: string]: unknown }[];
+};
+const EVENT_CAP = 60;
+
+function run(comp: string, channel: string, seed: string, arrival = 'none') {
   const o = options(comp, channel, seed);
-  const tag = `turnover ${comp} ${channel} ${seed}`;
+  if (!(arrival in ARRIVALS)) throw new Error(`unknown arrival ${arrival}`);
+  const tag = `turnover ${comp} ${channel} ${seed}${arrival === 'none' ? '' : ` ${arrival}`}`;
   const culture = defaultCulture();
   const joinedAt = new Map<ThingId, number>(ids().slice(0, N).map((id) => [id, 0]));
   const joins: { id: ThingId; at: number; teacher?: ThingId; told: Relations }[] = [];
@@ -70,6 +91,31 @@ function run(comp: string, channel: string, seed: string) {
   };
   const portable = (rel: Relations) => Object.fromEntries(Object.entries(rel).filter(([k]) => k.startsWith('aff:s:')).map(([k, e]) => [k, { ...e }]));
   let world: World | undefined;
+  // ---- 第8往復の読み取り（世界にも心にも書かない） ----
+  const mind = new AffordanceMind();
+  const readouts = new Map<ThingId, Readout>();
+  const readout = (id: ThingId): Readout => {
+    let r = readouts.get(id);
+    if (!r) readouts.set(id, (r = { checked: 0, consistent: 0, hungry: 0, mode: {}, leader: {}, saw: {}, sawBy: {}, firsts: {}, events: [] }));
+    return r;
+  };
+  const firstOf = (r: Readout, key: string, at: number) => {
+    if (r.firsts[key] === undefined) r.firsts[key] = at;
+  };
+  const note = (r: Readout, at: number, ev: string, detail: Record<string, unknown>) => {
+    if (r.events.length < EVENT_CAP) r.events.push({ at, ev, ...detail });
+  };
+  type Prev = { intent: unknown; target: unknown; targetX: unknown; targetY: unknown; targetKind: string };
+  const lastState = new Map<ThingId, Prev>();
+  const prevOf = (w: World, t: ThingSnapshot): Prev => ({ intent: t.state['intent'], target: t.state['target'], targetX: t.state['targetX'], targetY: t.state['targetY'], targetKind: w.thing(String(t.state['target'] ?? ''))?.kind ?? '' });
+  const told = new Map<ThingId, Relations>();
+  const numOf = (e: Relation | undefined, f: string) => (typeof e?.[f] === 'number' ? (e[f] as number) : 0);
+  /** 加工の型（穀物）の、本人がいま使っている見込み: 選ばれた文脈、この場所での成功の割合、試した数と成功の数、上の層の重み。 */
+  const estimate = (t: ThingSnapshot) => {
+    const e = inspectEstimates(t).schemas.find((x) => x.act === 'process' && x.kind === 'grain');
+    return e ? { context: e.context ?? null, pHere: round(e.pHere, 3), n: round(e.n, 1), s: round(e.s, 1), weight: round(e.weight, 3), settled: e.settled } : null;
+  };
+  let tickStart = 0;
   const onTick = (w: World) => {
     world ??= w;
     const present = [...joinedAt.keys()].map((id) => w.thing(id)!).filter((t) => t && !snapshot.has(t.id));
@@ -103,7 +149,57 @@ function run(comp: string, channel: string, seed: string) {
         m.set(q.id, e);
         watched.set(t.id, m);
       }
+      // 心の選び方: この刻みの選ぶ段で見た写し（前の刻みの意図に戻した写し）から、選んだ元と付いて行く相手を読む。実際の意図と一致するかも数える。
+      const r = readout(t.id);
+      const prev = lastState.get(t.id);
+      let mode: string | undefined;
+      let leaderNow: string | undefined;
+      if (prev) {
+        const before = { ...t, state: { ...t.state, intent: prev.intent, target: prev.target, targetX: prev.targetX, targetY: prev.targetY } } as ThingSnapshot;
+        const choice = mind.explain(before, tickStart);
+        mode = choice.mode;
+        leaderNow = choice.mode === 'rest' || choice.mode === 'follow' ? choice.leader : undefined;
+        r.checked += 1;
+        if (choice.hungry) {
+          r.hungry += 1;
+          firstOf(r, 'hungry', w.now);
+        }
+        const it = choice.intent;
+        if (it.intent === t.state['intent'] && (it.target ?? '') === (t.state['target'] ?? '') && (it.targetX ?? 0) === (t.state['targetX'] ?? 0) && (it.targetY ?? 0) === (t.state['targetY'] ?? 0)) r.consistent += 1;
+        r.mode[choice.mode] = (r.mode[choice.mode] ?? 0) + 1;
+        if (choice.leader && (choice.mode === 'rest' || choice.mode === 'follow')) r.leader[choice.leader] = (r.leader[choice.leader] ?? 0) + 1;
+      }
+      // 本人の心象に届いた他人の行為: この刻みに見えた人のうち、手元を見分けられる距離（near）にいた人の意図・対象の種類・手の物。
+      for (const [q, e] of Object.entries(t.rel)) {
+        if (q.startsWith('aff:') || typeof e['intent'] !== 'string' || e['at'] !== tickStart) continue;
+        const wr = t.rel[`aff:w:${q}`];
+        if (!wr || wr['near'] !== 1) continue;
+        const heldKinds = Object.keys(wr).filter((f) => f.startsWith('h.') && numOf(wr, f) > 0).map((f) => f.slice(2)).sort();
+        const tk = typeof wr['tk'] === 'string' && wr['tk'] ? wr['tk'] : '-';
+        const key = `${e['intent']}:${tk}${heldKinds.length ? `|${heldKinds.join('+')}` : ''}`;
+        r.saw[key] = (r.saw[key] ?? 0) + 1;
+        r.sawBy[q] = (r.sawBy[q] ?? 0) + 1;
+        if (e['intent'] === 'process' && (tk === 'grain' || heldKinds.includes('grain'))) firstOf(r, 'sawProcessGrain', w.now);
+        if (e['intent'] === 'pick' && (tk === 'grain' || tk === 'field')) firstOf(r, 'sawPickGrain', w.now);
+        if (e['intent'] === 'eat' && heldKinds.includes('gruel')) firstOf(r, 'sawEatGruel', w.now);
+      }
+      // 数えの変わり目: 自分の成功（文脈の文化を引いた分）と、見て足した成功（教わった分を引いた分）が初めて正になった時刻。
+      for (const [key, short] of [['aff:s:process:grain', 'process'], ['aff:s:pick:grain', 'pickGrain'], ['aff:s:eat:gruel', 'eatGruel']] as const) {
+        const e = t.rel[key];
+        if (!e) continue;
+        if (numOf(e, 's') - numOf(culture[key], 's') > 1e-9) firstOf(r, `own:${short}`, w.now);
+        if (numOf(e, 'os') - numOf(told.get(t.id)?.[key], 'os') > 1e-9) firstOf(r, `watched:${short}`, w.now);
+      }
+      // 加工の見込みの出来事: 穀物の源を初めて知った時、穀物の加工を始めた時、やめた・終えた時（そのときの見込みと、次の意図）。
+      if (firsts.get(t.id)?.knowsFieldGrain === w.now) note(r, w.now, 'fieldGrainKnown', { estimate: estimate(t), mode, leader: leaderNow ?? null });
+      const isProc = t.state['intent'] === 'process' && w.thing(String(t.state['target'] ?? ''))?.kind === 'grain';
+      const wasProc = prev?.intent === 'process' && prev.targetKind === 'grain';
+      const sameBout = isProc && wasProc && prev!.target === t.state['target'];
+      if (wasProc && !sameBout) note(r, w.now, w.thing(String(prev!.target ?? '')) ? 'processQuit' : 'processDone', { estimate: estimate(t), next: t.state['intent'] ?? null, nextKind: w.thing(String(t.state['target'] ?? ''))?.kind ?? null, mode });
+      if (isProc && !sameBout) note(r, w.now, 'processStart', { estimate: estimate(t), atHearth, mode });
+      lastState.set(t.id, prevOf(w, t));
     }
+    tickStart = w.now;
   };
   const started = performance.now();
   const r = runVillageTurnover(o, {
@@ -123,8 +219,14 @@ function run(comp: string, channel: string, seed: string) {
       }
       onTick(w);
     },
+    ...(ARRIVALS[arrival] ? { arrivalFood: ARRIVALS[arrival] } : {}),
     onJoin: (j) => {
       joinedAt.set(j.id, j.at);
+      told.set(j.id, j.told);
+      if (world) {
+        const t = world.thing(j.id);
+        if (t) lastState.set(j.id, prevOf(world, t));
+      }
       joins.push({ ...j, told: portable(j.told) });
     },
   });
@@ -160,6 +262,31 @@ function run(comp: string, channel: string, seed: string) {
       if (own) mark(a, 'ateOwnGruel', e.at);
       meals.set(a, [...(meals.get(a) ?? []), { at: e.at, kind, own }]);
     }
+  }
+
+  // 来た時に持って来た食べ物の行方（第8往復）: 来た刻みにその人に付けた物ごとに、食べた（誰が）、腐った、しまった、終わりにまだあった。
+  const arrivalOf = new Map<ThingId, ThingId>();
+  for (const e of w.ledger) {
+    if (!('law' in e) || e.law !== 'seed' || e.effect.kind !== 'spawn' || e.effect.id === undefined || e.effect.def !== ARRIVALS[arrival]?.def) continue;
+    const holder = String(e.effect.state?.['attachedTo'] ?? '');
+    if (joinedAt.has(holder) && Math.abs(joinedAt.get(holder)! - e.at) < 1e-9) arrivalOf.set(e.effect.id, holder);
+  }
+  const arrivalFate = new Map<ThingId, { count: number; eatenSelf: number; eatenOther: number; rotted: number; stowed: number; lastEatenDay: number | null }>();
+  for (const holder of new Set(arrivalOf.values())) arrivalFate.set(holder, { count: [...arrivalOf.values()].filter((h) => h === holder).length, eatenSelf: 0, eatenOther: 0, rotted: 0, stowed: 0, lastEatenDay: null });
+  for (const e of w.ledger) {
+    if (!('law' in e)) continue;
+    const item = e.effect.kind === 'despawn' || e.effect.kind === 'reassign' ? e.effect.thing : undefined;
+    const holder = item !== undefined ? arrivalOf.get(item) : undefined;
+    if (!holder) continue;
+    const f = arrivalFate.get(holder)!;
+    if (e.law === 'eat' && e.effect.kind === 'despawn') {
+      if (e.a === holder) {
+        f.eatenSelf += 1;
+        f.lastEatenDay = round((e.at - joinedAt.get(holder)!) / DAY);
+      } else f.eatenOther += 1;
+    }
+    if (e.law === 'rot' && e.effect.kind === 'despawn') f.rotted += 1;
+    if (e.law === 'stow' && e.effect.kind === 'reassign') f.stowed += 1;
   }
 
   const cultureCounts = (k: string) => culture[k] ?? {};
@@ -211,6 +338,21 @@ function run(comp: string, channel: string, seed: string) {
       watchOpportunity: { ticks: [...seen.values()].reduce((s, e) => s + e.ticks, 0), first: after(Math.min(...[...seen.values()].map((e) => e.first))) ?? null, by: Object.fromEntries([...seen.entries()].map(([q, e]) => [q, e.ticks])) },
       pickLostToOthers: losses.get(id) ?? 0,
       processTicks: processTicks.get(id) ?? { atHearth: 0, away: 0 },
+      arrivalFood: arrivalFate.get(id) ?? null,
+      readout: (() => {
+        const rd = readouts.get(id);
+        if (!rd) return null;
+        return {
+          consistent: `${rd.consistent}/${rd.checked}`,
+          hungryTicks: rd.hungry,
+          mode: rd.mode,
+          leader: rd.leader,
+          saw: Object.fromEntries(Object.entries(rd.saw).sort(([, a], [, b]) => b - a).slice(0, 12)),
+          sawBy: rd.sawBy,
+          firsts: Object.fromEntries(Object.entries(rd.firsts).map(([k, at]) => [k, after(at)])),
+          events: rd.events.map((e) => ({ ...e, at: after(e.at) })),
+        };
+      })(),
       teacher: join?.teacher ?? null,
       counts,
       knowledge: { format: 'skeleton-knowledge/1', source: { scenario: tag, ledgerHash: '', person: id, at: snap.at, prefix: 'aff:s:' }, rel: snap.rel },
@@ -241,7 +383,7 @@ function run(comp: string, channel: string, seed: string) {
     left: people.filter((p) => p.endReason === 'left').length,
   };
   return {
-    tag, composition: comp, channel, seed, draw: comp === 'random' ? PERSONALITY_DRAW : 'outlier-shy', schedule: SCHEDULE,
+    tag, composition: comp, channel, seed, arrival, arrivalFood: ARRIVALS[arrival] ?? null, draw: comp === 'random' ? PERSONALITY_DRAW : 'outlier-shy', schedule: SCHEDULE,
     cultureHash: textDigest(JSON.stringify(culture)), seconds: round(seconds, 1), final,
     joins: joins.map((j) => ({ id: j.id, day: day(j.at), teacher: j.teacher ?? null })),
     village, people,
@@ -249,11 +391,11 @@ function run(comp: string, channel: string, seed: string) {
   };
 }
 
-const [cmd, a1, a2, a3] = process.argv.slice(2);
+const [cmd, a1, a2, a3, a4] = process.argv.slice(2);
 if (cmd === 'draws') {
   console.log(JSON.stringify(draws(a1!, a2!)));
 } else if (cmd === 'run') {
-  console.log(JSON.stringify(run(a1!, a2!, a3!)));
+  console.log(JSON.stringify(run(a1!, a2!, a3!, a4 ?? 'none')));
 } else if (cmd === 'list') {
   for (const c of COMPOSITIONS) for (const ch of Object.keys(CHANNELS)) for (const s of SEEDS) console.log(`${c} ${ch} ${s}`);
 } else if (cmd === 'sum') {
@@ -279,6 +421,24 @@ if (cmd === 'draws') {
       );
     }
   }
+} else if (cmd === 'trace') {
+  type Run = ReturnType<typeof run>;
+  const rows = readFileSync(a1!, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Run).filter((r) => r.tag.includes(a2!));
+  for (const r of rows) {
+    const p = r.people.find((x) => x.id === a3);
+    if (!p) continue;
+    const { knowledge: _k, personalityFile: _f, counts, ...rest } = p;
+    void _k;
+    void _f;
+    console.log(`## ${r.tag} ${a3}`);
+    console.log(JSON.stringify({ ...rest, readout: undefined }));
+    console.log(JSON.stringify(Object.fromEntries(Object.entries(counts).filter(([k]) => /grain|gruel/.test(k)))));
+    const rd = p.readout;
+    if (!rd) continue;
+    console.log(JSON.stringify({ consistent: rd.consistent, hungryTicks: rd.hungryTicks, mode: rd.mode, leader: rd.leader, sawBy: rd.sawBy, firsts: rd.firsts }));
+    console.log(JSON.stringify(rd.saw));
+    for (const e of rd.events) console.log('  ', JSON.stringify(e));
+  }
 } else {
-  console.log('使い方: village-turnover.ts draws <base|random> <種> | run <base|random> <watch|teach> <種> | list | sum <out.jsonl> | detail <out.jsonl>');
+  console.log('使い方: village-turnover.ts draws <base|random> <種> | run <base|random> <watch|teach> <種> [none|fruit4] | list | sum <out.jsonl> | detail <out.jsonl> | trace <out.jsonl> <走行> <人>');
 }

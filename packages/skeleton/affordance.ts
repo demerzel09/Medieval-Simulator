@@ -890,7 +890,7 @@ function options(self: ThingSnapshot, now: Now, att: Map<ThingId, Map<string, nu
 }
 
 /** この一時間に見えた他の人のうち、自分より栄養の良い、いちばん良い人の位置。 */
-function bestOff(self: ThingSnapshot, now: number): { x: number; y: number } | undefined {
+function bestOff(self: ThingSnapshot, now: number): { x: number; y: number; id: ThingId } | undefined {
   const mine = self.res['nutrition'] ?? 0;
   let best: { x: number; y: number; n: number; id: string } | undefined;
   for (const [id, e] of Object.entries(self.rel)) {
@@ -923,6 +923,8 @@ export interface MindChoice {
   scores: { option: Option; score: number }[];
   hungry: boolean;
   tryWeight: number;
+  /** 付いて行く相手（札 affFollow が正で、この一時間に見えた、自分より栄養の良い人）。休む・付いて行くときの行き先の元。読み取り用で、選び方には使わない。 */
+  leader?: ThingId;
 }
 
 export class AffordanceMind implements Mind {
@@ -976,11 +978,11 @@ export class AffordanceMind implements Mind {
         bestScore = s;
       }
     }
-    const chose = (intent: MindChoice['intent'], mode: MindChoice['mode']): MindChoice => ({ intent, mode, ...(best ? { best } : {}), bestScore, scores, hungry, tryWeight });
     const o = self.rel[ORIGIN];
     // 付いて行く相手（札 affFollow が正のとき）: この一時間に見えた他の人のうち、自分より栄養の良い、いちばん良い人（比べる）。
     // 上手くいっている仲間の近くにいれば、その人が何をどこでするかが見える（局所的強調。群れで採餌する動物、Ward・Zahavi 1973 の情報の中心）。
     const leader = attr(self, 'affFollow', 0) > 0 ? bestOff(self, now) : undefined;
+    const chose = (intent: MindChoice['intent'], mode: MindChoice['mode']): MindChoice => ({ intent, mode, ...(best ? { best } : {}), bestScore, scores, hungry, tryWeight, ...(leader ? { leader: leader.id } : {}) });
     const sx0 = sx;
     const sy0 = sy;
     const toward = (px: number, py: number, within: number) => (Math.hypot(px - sx0, py - sy0) > within ? { intent: 'move' as const, target: '', targetX: px, targetY: py } : undefined);

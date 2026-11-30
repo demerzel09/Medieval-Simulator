@@ -183,6 +183,11 @@ export interface TurnoverOptions {
    * 種類の知識（何がどう効くか）だけでは、源が見えない所にあると取りに行けない。言葉は「どこにあるか」も渡せる。
    */
   teachPlaces?: boolean;
+  /**
+   * 来た人が手に持って来る食べ物（実験の初期条件。対話7 第8往復）: 定義の名と数。来た刻みに、その人に付けて置く（記録には法則名 seed の spawn として残る）。
+   * 既定は無し（何も持たずに来る）。
+   */
+  arrivalFood?: { def: string; count: number };
   /** 読み取りだけの計測: 一刻みごとに呼ぶ（世界には書かない）。 */
   onTick?: (w: World) => void;
   /** 読み取りだけの計測: 新しい人が来たときに、来た時刻、教え手、教えた項目を渡す。 */
@@ -258,6 +263,7 @@ export function runVillageTurnover(o: VillageOptions, t: TurnoverOptions) {
       },
       rel: { ...culture, ...told },
     });
+    if (t.arrivalFood) seedOn(w, id, t.arrivalFood.def, t.arrivalFood.count);
     t.onJoin?.({ id, at: w.now, ...(teacherId ? { teacher: teacherId } : {}), told });
     order.push(id);
     newcomers.push(id);
