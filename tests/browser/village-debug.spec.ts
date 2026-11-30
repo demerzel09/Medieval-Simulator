@@ -5,7 +5,7 @@ import type { VillageEvent } from "../../packages/sim/autonomous-world";
 
 test("v25 browser launch opens its 90 day recording and preserves the original 24 hour comparison", async ({ page }) => {
   const launch = JSON.parse(readFileSync(".vscode/launch.json", "utf8"));
-  const config = launch.configurations.find((c: { name: string }) => c.name === "試作: ブラウザ画面（v25・階層モデル）");
+  const config = launch.configurations.find((c: { name: string }) => c.name === "ベースライン: v25 の画面（階層モデル）");
   expect(config.serverReadyAction.action).toBe("debugWithChrome");
   const url = new URL(config.serverReadyAction.uriFormat.replace("%s", "5174"));
   const errors: string[] = [];

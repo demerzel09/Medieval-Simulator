@@ -44,7 +44,7 @@
 
 ## 7対照と実測
 
-初版の[24時間記録](../../fixtures/recordings/autonomous-village-hierarchy-24h.v2.json.gz)は、ブラウザの記録選択「v25初版」または`/?village=land-economy&wood=hierarchy-legacy`で開く。現在の[launch.json](../../.vscode/launch.json)の **試作: ブラウザ画面（v25・階層モデル）** は改訂版90日を開く。初版のCLI再計測は`npm run autonomy:hierarchy -- 24 --legacy`。
+初版の[24時間記録](../../fixtures/recordings/autonomous-village-hierarchy-24h.v2.json.gz)は、ブラウザの記録選択「v25初版」または`/?village=land-economy&wood=hierarchy-legacy`で開く。現在の[launch.json](../../.vscode/launch.json)の **ベースライン: v25 の画面（階層モデル）** は改訂版90日を開く。初版のCLI再計測は`npm run autonomy:hierarchy -- 24 --legacy`。
 
 [対象テスト](../../tests/hierarchy-v25.test.ts)の独立した7件で確認した。
 

@@ -65,4 +65,4 @@ npx tsx packages/tools/village-food-audit.ts fixtures/recordings/autonomous-vill
 npx vitest run tests/food-acquisition-v24.test.ts tests/mortality-v23.test.ts tests/energy-effort-v22.test.ts tests/village-food-audit.test.ts
 ```
 
-F5の先頭は「自律: デバッグ画面（最新 v24）」、標準URL／`&wood=acquisition`がv24。`&wood=mortality`はv23、`&wood=energy`はv22。候補・除外理由・吸収時刻・期限・本人に届いた実結果を既存の判断履歴へ表示する。
+F5は「ベースライン: v24 の画面（5人村・食品取得）」、標準URL／`&wood=acquisition`がv24。`&wood=mortality`はv23、`&wood=energy`はv22。候補・除外理由・吸収時刻・期限・本人に届いた実結果を既存の判断履歴へ表示する。

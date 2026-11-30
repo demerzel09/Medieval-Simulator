@@ -61,7 +61,7 @@ seed240924。最初の24時間は5人とも生存し、Fは5回休息、判断�
 
 ## 起動と次の課題
 
-F5は **試作: ブラウザ画面（v25・階層モデル）**。`/?village=land-economy&wood=hierarchy`で90日記録を開く。記録選択の「v25初版」は`&wood=hierarchy-legacy`で24時間の旧対照を開く。CLI用のlaunch設定は **試作: 90日計測（v25・階層モデル）**。
+F5は **ベースライン: v25 の画面（階層モデル）**。`/?village=land-economy&wood=hierarchy`で90日記録を開く。記録選択の「v25初版」は`&wood=hierarchy-legacy`で24時間の旧対照を開く。CLIの90日計測は`npm run autonomy:hierarchy -- 2160`。
 
 ```bash
 npm run autonomy:hierarchy -- 2160 --output /tmp/v25-recovery.json --record /tmp/v25-recovery.json.gz
