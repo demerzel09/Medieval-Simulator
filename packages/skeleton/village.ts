@@ -44,6 +44,32 @@ export interface VillageOptions {
   follow?: number;
   /** 個性の引き方の種（繰り返しのため。既定は空で、引き方は id だけから決まる）。 */
   seed?: string;
+  /**
+   * 人ごとの個性の札を上書きする（顔ぶれを無作為に引く比較。最初の住人にも、入れ替わりで来る人にも同じく使う）。
+   * 外れ値か保守的かで決まる札の後に重ねる。既定は無し（今の外れ値と保守的な人の作り）。
+   */
+  personality?: (id: ThingId) => Record<string, number>;
+}
+
+/** 個性の引き方の版（記録に残す）。 */
+export const PERSONALITY_DRAW = 'personality-1';
+/**
+ * 個性を住民ごとに無作為に引く（docs/DIALOGUE_NEXT_SESSION.md 対話7 第7往復）。今の外れ値・保守的な人と同じ一様数（種 + id + 項目）を使い、写し方だけを変える。
+ *   好奇心: 0.025〜0.9 の対数一様（今の保守的な人の下端から外れ値の上端まで）。
+ *   見た数えの重み: 比較条件の値の 0〜2 倍の一様。教わった数えも、この重みで見込みに入る。
+ *   付いて行く: 半分の確率でする（心は札 affFollow が正か 0 かだけを見る）。
+ *   休む閾値: 全員、今の保守的な人と同じ（比較条件の値の 0.5〜1.5 倍）。
+ */
+export function drawPersonality(o: VillageOptions): (id: ThingId) => Record<string, number> {
+  return (id) => {
+    const u = (what: string) => unitHash(`${o.seed ?? ''}${id}:${what}`, 0);
+    return {
+      affCuriosity: 0.025 * 36 ** u('curiosity'),
+      affRest: (o.rest ?? 0.02) * (0.5 + u('rest')),
+      affSocial: 2 * (o.social ?? 0) * u('social'),
+      affFollow: u('follow') < 0.5 ? 0 : (o.follow ?? 1),
+    };
+  };
 }
 
 /**
@@ -103,6 +129,7 @@ export function buildVillage(o: VillageOptions): { world: World; people: ThingId
         ...(outlier
           ? { affCuriosity: 0.6 * spread('curiosity') }
           : { affCuriosity: (o.shyCuriosity ?? 0.05) * spread('curiosity'), affRest: (o.rest ?? 0.02) * spread('rest') }),
+        ...o.personality?.(id),
       },
       rel: culture,
     });
@@ -156,6 +183,10 @@ export interface TurnoverOptions {
    * 種類の知識（何がどう効くか）だけでは、源が見えない所にあると取りに行けない。言葉は「どこにあるか」も渡せる。
    */
   teachPlaces?: boolean;
+  /** 読み取りだけの計測: 一刻みごとに呼ぶ（世界には書かない）。 */
+  onTick?: (w: World) => void;
+  /** 読み取りだけの計測: 新しい人が来たときに、来た時刻、教え手、教えた項目を渡す。 */
+  onJoin?: (j: { id: ThingId; at: number; teacher?: ThingId; told: Relations }) => void;
 }
 
 /**
@@ -172,12 +203,21 @@ export function runVillageTurnover(o: VillageOptions, t: TurnoverOptions) {
   const interval = t.life / o.n;
   let next = t.start;
   let count = 0;
+  // 計測の口が無ければ w.run と同じ。あれば一刻みごとに読む。
+  const advance = (until: number) => {
+    if (!t.onTick) return w.run(until, DT);
+    while (w.now + 1e-9 < until) {
+      w.tick(Math.min(DT, until - w.now));
+      t.onTick(w);
+    }
+  };
   while (next < t.days - 1e-9) {
-    w.run(next * DAY, DT);
+    advance(next * DAY);
     const old = order.shift();
     if (old && w.thing(old)?.state['alive'] === 'yes') w.seed({ kind: 'die', thing: old });
     const id = `N${++count}`;
     const told: Relations = {};
+    let teacherId: ThingId | undefined;
     if (t.teach) {
       const living = order.map((p) => w.thing(p)!).filter((p) => p.state['alive'] === 'yes');
       const teacher = living.sort((a, b) => (b.res['nutrition'] ?? 0) - (a.res['nutrition'] ?? 0) || (a.id < b.id ? -1 : 1))[0];
@@ -192,6 +232,7 @@ export function runVillageTurnover(o: VillageOptions, t: TurnoverOptions) {
         }
         told[key] = f;
       }
+      teacherId = teacher?.id;
       if (t.teachPlaces && teacher) {
         const agent = (id: string) => typeof teacher.rel[id]?.['intent'] === 'string';
         for (const [key, e] of Object.entries(teacher.rel)) {
@@ -213,15 +254,17 @@ export function runVillageTurnover(o: VillageOptions, t: TurnoverOptions) {
         affFollow: o.follow ?? 0,
         affCuriosity: (o.shyCuriosity ?? 0.05) * spread('curiosity'),
         affRest: (o.rest ?? 0.02) * spread('rest'),
+        ...o.personality?.(id),
       },
       rel: { ...culture, ...told },
     });
+    t.onJoin?.({ id, at: w.now, ...(teacherId ? { teacher: teacherId } : {}), told });
     order.push(id);
     newcomers.push(id);
     arrived.set(id, w.now);
     next += interval;
   }
-  w.run(t.days * DAY, DT);
+  advance(t.days * DAY);
   const people = [...v.people, ...newcomers];
   const outcome = villageOutcome(w, people, culture).map((p) => ({ ...p, arrivedDay: arrived.has(p.id) ? Number((arrived.get(p.id)! / DAY).toFixed(1)) : 0 }));
   return { world: w, people, newcomers, outcome };
