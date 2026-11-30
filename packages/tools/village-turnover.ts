@@ -3,7 +3,7 @@
 // 使い方:
 //   npx tsx packages/tools/village-turnover.ts draws <構成> <種>            … 引いた個性だけを出す（走らせない）
 //   npx tsx packages/tools/village-turnover.ts run <構成> <伝わり方> <種> [来方] … 一走行の記録を JSON 一行で出す（約 4〜8 分）。来方は none（既定）か fruit4（果実 4 個を持って来る）
-//     学び方（5 番目）は tick（既定。加工を刻みごとに数える）か bout（全員に札 affBout 1。対話8 第2往復）
+//     学び方（5 番目）は tick（既定。加工を刻みごとに数える）、bout（全員に札 affBout 1）、bout2（札 affBout 2）。対話8 第2往復
 //   npx tsx packages/tools/village-turnover.ts trace <out.jsonl> <走行の名の一部> <人>  … 一人の読み取り（選び方・見たもの・加工の見込みの出来事）
 //   npx tsx packages/tools/village-turnover.ts list                         … 走行の一覧（構成 伝わり方 種）
 //   npx tsx packages/tools/village-turnover.ts sum <out.jsonl>              … まとめの表
@@ -72,14 +72,17 @@ type Readout = {
 };
 const EVENT_CAP = 60;
 
-/** 加工の学び方（対話8 第2往復）。tick は今の刻みごとの数え、bout は全員に札 affBout 1（一回の終わりに入れ、早くやめた一回は下限として残す）。 */
-const LEARNINGS = ['tick', 'bout'];
+/**
+ * 加工の学び方（対話8 第2往復）。tick は今の刻みごとの数え。bout は全員に札 affBout 1（一回の終わりに入れ、早くやめた一回は下限として残す）。
+ * bout2 は札 affBout 2（加えて、見込みの完成時間に届いた一回は、そこから失敗として入れる。第2往復の補足で足した）。
+ */
+const LEARNINGS: Record<string, number> = { tick: 0, bout: 1, bout2: 2 };
 
 function run(comp: string, channel: string, seed: string, arrival = 'none', learning = 'tick') {
   const base = options(comp, channel, seed);
   if (!(arrival in ARRIVALS)) throw new Error(`unknown arrival ${arrival}`);
-  if (!LEARNINGS.includes(learning)) throw new Error(`unknown learning ${learning}`);
-  const o: VillageOptions = learning === 'bout' ? { ...base, personality: (id) => ({ ...base.personality?.(id), affBout: 1 }) } : base;
+  if (!(learning in LEARNINGS)) throw new Error(`unknown learning ${learning}`);
+  const o: VillageOptions = LEARNINGS[learning]! > 0 ? { ...base, personality: (id) => ({ ...base.personality?.(id), affBout: LEARNINGS[learning]! }) } : base;
   const tag = `turnover ${comp} ${channel} ${seed}${arrival === 'none' ? '' : ` ${arrival}`}${learning === 'tick' ? '' : ` ${learning}`}`;
   const culture = defaultCulture();
   const joinedAt = new Map<ThingId, number>(ids().slice(0, N).map((id) => [id, 0]));
@@ -451,5 +454,5 @@ if (cmd === 'draws') {
     for (const e of rd.events) console.log('  ', JSON.stringify(e));
   }
 } else {
-  console.log('使い方: village-turnover.ts draws <base|random> <種> | run <base|random> <watch|teach> <種> [none|fruit4] [tick|bout] | list | sum <out.jsonl> | detail <out.jsonl> | trace <out.jsonl> <走行> <人>');
+  console.log('使い方: village-turnover.ts draws <base|random> <種> | run <base|random> <watch|teach> <種> [none|fruit4] [tick|bout|bout2] | list | sum <out.jsonl> | detail <out.jsonl> | trace <out.jsonl> <走行> <人>');
 }

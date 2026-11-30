@@ -80,7 +80,10 @@ const knobs = (self: ThingSnapshot) => ({
   emptyRevisit: attr(self, 'affEmptyRevisit', 0),
   /** 確かめに行く価値が戻るまでの時間を、続いた空振りの数で倍々に延ばすか（0 は延ばさない。D3 の確かめの価値の更新）。 */
   checkLearn: attr(self, 'affCheckLearn', 0),
-  /** 加工の学びを、一回（始めてから完成・やめるまで）の終わりに入れるか（0 は刻みごとに入れる。docs/DIALOGUE_NEXT_SESSION.md 対話8 第2往復）。 */
+  /**
+   * 加工の学びを、一回（始めてから完成・やめるまで）の単位で入れるか（0 は刻みごとに入れる。docs/DIALOGUE_NEXT_SESSION.md 対話8 第2往復）。
+   * 1 は一回の終わりにだけ入れる。2 は加えて、続けている一回が見込みの完成時間に届いたら、その時点から失敗として入れ始める（終わる条件）。
+   */
   bout: attr(self, 'affBout', 0),
   /** 行き先を、別の行為をしている間も残すか（0 は残さない。対話8 第2往復）。 */
   goal: attr(self, 'affGoal', 0),
@@ -468,14 +471,35 @@ export const affordanceMemory: Memory = {
           out[lowerKey('process', pbObj)] = { n: num(lb, 'n') + 1, t: num(lb, 't') + pbN };
         }
       }
-      const pendingOut: Relation = { key: '', obj: '', n: 0 };
+      const pendingOut: Relation = { key: '', obj: '', n: 0, over: 0 };
       for (const c of Object.keys(pbC)) pendingOut[`c.${c}`] = 0;
       if (processTick) {
         const cont = pbKey === curKey;
         const n = (cont ? pbN : 0) + 1;
         const cc: Record<string, number> = cont ? { ...pbC } : {};
         for (const c of processTick.ctx) cc[c] = (cc[c] ?? 0) + 1;
-        if (processTick.ok) {
+        const sc0 = schema('process', processTick.obj);
+        const limit = Math.min(sc0.s > 0 ? sc0.n / sc0.s : k.patience, k.patience);
+        // 終わる条件（札 affBout 2）: 見込みの完成時間に届いた一回は、届いた刻みまでをまとめて失敗として入れ、以後は刻みごとに入れる。
+        if (k.bout >= 2 && cont && num(pb, 'over') === 1) {
+          sc0.n += 1;
+          if (processTick.ok) sc0.s += 1;
+          for (const c of processTick.ctx) {
+            sc0.c[c] = (sc0.c[c] ?? 0) + 1;
+            if (processTick.ok) sc0.cs[c] = (sc0.cs[c] ?? 0) + 1;
+          }
+          if (!processTick.ok) {
+            pendingOut['key'] = processTick.key;
+            pendingOut['obj'] = processTick.obj;
+            pendingOut['over'] = 1;
+          }
+        } else if (k.bout >= 2 && !processTick.ok && n >= limit - 1e-9) {
+          sc0.n += n;
+          for (const [c, v] of Object.entries(cc)) sc0.c[c] = (sc0.c[c] ?? 0) + v;
+          pendingOut['key'] = processTick.key;
+          pendingOut['obj'] = processTick.obj;
+          pendingOut['over'] = 1;
+        } else if (processTick.ok) {
           const sc = schema('process', processTick.obj);
           sc.n += n;
           sc.s += 1;
