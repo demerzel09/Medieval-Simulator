@@ -34,6 +34,14 @@ const P = 'aff:';
 const LAST = `${P}last`;
 const ORIGIN = `${P}origin`;
 const BOUT = `${P}bout`;
+/** 学びに入れる前の、続けている加工の一回（札 affBout が正のとき）: 対象の種類、刻みの数、文脈ごとの刻みの数。 */
+const PENDING = `${P}pb`;
+/** やめた一回のうち、失敗として入れず、完成までの時間の下限として残した数え（札 affBout が正のとき）: 回数 n と刻みの和 t。 */
+const lowerKey = (a: Act, k: string) => `${P}lb:${a}:${k}`;
+/** 残している行き先（札 affGoal が正のとき）: 新しい順に二つまで。行為・対象の種類・相手・行き先の位置・決めた時刻。 */
+const GOAL = `${P}goal`;
+/** 行き先を残す長さ（刻み）。 */
+const GOAL_TICKS = 12;
 const schemaKey = (a: Act, k: string) => `${P}s:${a}:${k}`;
 const holderKey = (id: ThingId) => `${P}h:${id}`;
 /** 他の人ごとの、前の刻みに見た様子（手の物、そこでの文脈、近くで見えたか）。 */
@@ -72,6 +80,10 @@ const knobs = (self: ThingSnapshot) => ({
   emptyRevisit: attr(self, 'affEmptyRevisit', 0),
   /** 確かめに行く価値が戻るまでの時間を、続いた空振りの数で倍々に延ばすか（0 は延ばさない。D3 の確かめの価値の更新）。 */
   checkLearn: attr(self, 'affCheckLearn', 0),
+  /** 加工の学びを、一回（始めてから完成・やめるまで）の終わりに入れるか（0 は刻みごとに入れる。docs/DIALOGUE_NEXT_SESSION.md 対話8 第2往復）。 */
+  bout: attr(self, 'affBout', 0),
+  /** 行き先を、別の行為をしている間も残すか（0 は残さない。対話8 第2往復）。 */
+  goal: attr(self, 'affGoal', 0),
 });
 
 // ---- 知覚: 視界に、見た目の分類 looks を足す ----
@@ -287,7 +299,8 @@ export const affordanceMemory: Memory = {
   id: 'affordance',
   // novel-2（2026-11-28）: 札 affEmptyRevisit で、空だと確かめた再訪を増え方の推定に入れられるようにした（既定 0 は novel-1 と同じ振る舞い）。
   // novel-3（2026-11-29）: 札 affCheckLearn で、確かめに行く価値が戻るまでの時間を、続いた空振りの数で延ばせるようにした（既定 0 は同じ振る舞い）。
-  version: 'novel-3',
+  // novel-4（2026-11-30）: 札 affBout で加工の学びを一回の終わりに入れ、札 affGoal で行き先を残せるようにした（既定 0 は novel-3 と同じ振る舞い）。
+  version: 'novel-4',
   recognize: (self, w, dt) => {
     if (self.attr['affordances'] !== true) return null;
     const k = knobs(self);
@@ -313,6 +326,7 @@ export const affordanceMemory: Memory = {
     const chosen = (ACTS as readonly string[]).includes(act)
       ? prevOpts.find((o) => o.intent === act && (act === 'eat' || o.target === target))
       : undefined;
+    let processTick: { obj: string; key: string; ok: boolean; ctx: string[] } | undefined;
     if (last && chosen) {
       const obj = chosen.obj;
       const ctx = str(last, 'c').split('|').filter(Boolean);
@@ -355,7 +369,8 @@ export const affordanceMemory: Memory = {
         const sc = schema('process', obj);
         const made = Object.entries(gained).filter(([g]) => g !== obj);
         const ok = (lost[obj] ?? 0) > 0 && made.length > 0;
-        count(sc, ok);
+        if (k.bout > 0) processTick = { obj, key: `${obj}|${chosen.target}`, ok, ctx };
+        else count(sc, ok);
         if (ok) {
           sc.u += lost[obj]!;
           for (const [g, n] of made) sc.y[g] = (sc.y[g] ?? 0) + n;
@@ -430,6 +445,83 @@ export const affordanceMemory: Memory = {
       }
       if (k.compare > 0 && Number.isFinite(peerMean)) out[PEER] = { m: peerMean };
     }
+    // 1c. 加工の一回（札 affBout が正のとき）: 刻みの数えを、一回が終わるまで記憶に入れずに持っておく。
+    //     完成した一回は、その間の刻みをまとめて入れる（刻みあたりの成功の割合は、刻みごとに入れたときと同じ計算で出る）。
+    //     やめた一回は、完成までの見込みの刻み数（自分の完成の記録の、試した刻み ÷ 成功の数）と粘りの小さい方に届いていれば失敗として入れ、
+    //     届いていなければ入れずに、完成までの時間の下限として別に残す（docs/DIALOGUE_NEXT_SESSION.md 対話7 E6、対話8 第2往復）。
+    if (k.bout > 0) {
+      const pb = self.rel[PENDING];
+      const pbKey = str(pb, 'key');
+      const pbObj = str(pb, 'obj');
+      const pbN = num(pb, 'n');
+      const pbC: Record<string, number> = {};
+      for (const f of Object.keys(pb ?? {})) if (f.startsWith('c.') && num(pb, f) > 0) pbC[f.slice(2)] = num(pb, f);
+      const curKey = processTick?.key ?? '';
+      if (pbKey && pbKey !== curKey && pbN > 0) {
+        const sc = schema('process', pbObj);
+        const expected = sc.s > 0 ? sc.n / sc.s : k.patience;
+        if (pbN >= Math.min(expected, k.patience) - 1e-9) {
+          sc.n += pbN;
+          for (const [c, v] of Object.entries(pbC)) sc.c[c] = (sc.c[c] ?? 0) + v;
+        } else {
+          const lb = self.rel[lowerKey('process', pbObj)];
+          out[lowerKey('process', pbObj)] = { n: num(lb, 'n') + 1, t: num(lb, 't') + pbN };
+        }
+      }
+      const pendingOut: Relation = { key: '', obj: '', n: 0 };
+      for (const c of Object.keys(pbC)) pendingOut[`c.${c}`] = 0;
+      if (processTick) {
+        const cont = pbKey === curKey;
+        const n = (cont ? pbN : 0) + 1;
+        const cc: Record<string, number> = cont ? { ...pbC } : {};
+        for (const c of processTick.ctx) cc[c] = (cc[c] ?? 0) + 1;
+        if (processTick.ok) {
+          const sc = schema('process', processTick.obj);
+          sc.n += n;
+          sc.s += 1;
+          for (const [c, v] of Object.entries(cc)) sc.c[c] = (sc.c[c] ?? 0) + v;
+          for (const c of processTick.ctx) sc.cs[c] = (sc.cs[c] ?? 0) + 1;
+        } else {
+          pendingOut['key'] = processTick.key;
+          pendingOut['obj'] = processTick.obj;
+          pendingOut['n'] = n;
+          for (const [c, v] of Object.entries(cc)) pendingOut[`c.${c}`] = v;
+        }
+      }
+      if (pb || processTick) out[PENDING] = pendingOut;
+    }
+
+    // 1d. 行き先（札 affGoal が正のとき）: ある行為のために相手へ歩いている間、その行き先を残す。別の行為へ移っても消さず、
+    //     行き先で行為を始めたとき（着いた）か、GOAL_TICKS 刻みが過ぎたときに消す。新しい順に二つまで（寄り道と、元の行き先）。
+    if (k.goal > 0) {
+      const g = self.rel[GOAL];
+      type Goal = { act: string; obj: string; target: string; tx: number; ty: number; since: number };
+      const goals: Goal[] = [];
+      for (const i of [0, 1]) if (str(g, `a${i}`)) goals.push({ act: str(g, `a${i}`), obj: str(g, `o${i}`), target: str(g, `t${i}`), tx: num(g, `x${i}`), ty: num(g, `y${i}`), since: num(g, `s${i}`) });
+      const same = (p: Goal, q: { act: string; obj: string; target: string; tx: number; ty: number }) => p.act === q.act && p.obj === q.obj && p.target === q.target && Math.abs(p.tx - q.tx) < 1e-6 && Math.abs(p.ty - q.ty) < 1e-6;
+      let kept = goals.filter((x) => w.now - x.since <= GOAL_TICKS * dt + 1e-9);
+      // 着いた: 行き先の行為を、その相手に始めた（食べるは相手を持たない）。
+      if (chosen) kept = kept.filter((x) => !(x.act === chosen.act && x.obj === chosen.obj && (chosen.act === 'eat' || x.target === chosen.target)));
+      // 歩いている: 前の刻みに選んだ、相手へ向かう選択肢。
+      if (act === 'move') {
+        const tx = num(self.state as Relation, 'targetX');
+        const ty = num(self.state as Relation, 'targetY');
+        const trip = prevOpts.find((o) => o.intent === 'move' && o.target === target && Math.abs(o.tx - tx) < 1e-6 && Math.abs(o.ty - ty) < 1e-6 && (ACTS as readonly string[]).includes(o.act) && o.obj);
+        if (trip && !kept.some((x) => same(x, trip))) kept = [{ act: trip.act, obj: trip.obj, target: trip.target, tx: trip.tx, ty: trip.ty, since: w.now }, ...kept].slice(0, 2);
+      }
+      const goalOut: Relation = {};
+      for (const i of [0, 1]) {
+        const x = kept[i];
+        goalOut[`a${i}`] = x?.act ?? '';
+        goalOut[`o${i}`] = x?.obj ?? '';
+        goalOut[`t${i}`] = x?.target ?? '';
+        goalOut[`x${i}`] = x?.tx ?? 0;
+        goalOut[`y${i}`] = x?.ty ?? 0;
+        goalOut[`s${i}`] = x?.since ?? 0;
+      }
+      if (g || kept.length) out[GOAL] = goalOut;
+    }
+
     for (const [key, sc] of schemas) out[key] = writeSchema(sc);
 
     // 付いている先の見込み: 手の届く所に着いた刻みに、付いている種類ごとの数を見て、離れていた間の増え方を直す。
@@ -961,10 +1053,14 @@ export class AffordanceMind implements Mind {
     const sx = typeof self.state['x'] === 'number' ? (self.state['x'] as number) : 0;
     const sy = typeof self.state['y'] === 'number' ? (self.state['y'] as number) : 0;
     const trip = (o: Option) => (net > 0 ? (net * attr(self, 'walkCostPerMeter') * Math.max(0, Math.hypot(o.tx - sx, o.ty - sy) - attr(self, 'reach'))) / attr(self, 'digestYield', 0.8) : 0);
+    // 残している行き先（札 affGoal が正のとき）: 寄り道の間も、元の行き先の選択肢に、続けるときと同じ重みを掛ける。
+    const goalRel = attr(self, 'affGoal', 0) > 0 ? self.rel[GOAL] : undefined;
+    const goals = goalRel ? [0, 1].filter((i) => str(goalRel, `a${i}`)).map((i) => ({ act: str(goalRel, `a${i}`), obj: str(goalRel, `o${i}`), target: str(goalRel, `t${i}`), tx: num(goalRel, `x${i}`), ty: num(goalRel, `y${i}`) })) : [];
+    const inGoal = (o: Option) => goals.some((g) => g.act === o.act && g.obj === o.obj && g.target === o.target && Math.abs(g.tx - o.tx) < 1e-6 && Math.abs(g.ty - o.ty) < 1e-6);
     const score = (o: Option) => {
       const gain = (hungry ? o.food : 0) + (wantReady ? o.ready : 0) + (wantRaw ? o.raw : 0) + tryWeight * o.info + (o.keep && tryWeight > 0 ? 1 : 0);
       const base = (gain - trip(o)) / (1 + o.ticks);
-      const same = o.target === target && (o.intent === intent || (intent === 'move' && o.intent === o.act));
+      const same = (o.target === target && (o.intent === intent || (intent === 'move' && o.intent === o.act))) || inGoal(o);
       return same ? base * commit : base;
     };
     let best: Option | undefined;

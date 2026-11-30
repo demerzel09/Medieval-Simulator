@@ -3,6 +3,7 @@
 // 使い方:
 //   npx tsx packages/tools/village-turnover.ts draws <構成> <種>            … 引いた個性だけを出す（走らせない）
 //   npx tsx packages/tools/village-turnover.ts run <構成> <伝わり方> <種> [来方] … 一走行の記録を JSON 一行で出す（約 4〜8 分）。来方は none（既定）か fruit4（果実 4 個を持って来る）
+//     学び方（5 番目）は tick（既定。加工を刻みごとに数える）か bout（全員に札 affBout 1。対話8 第2往復）
 //   npx tsx packages/tools/village-turnover.ts trace <out.jsonl> <走行の名の一部> <人>  … 一人の読み取り（選び方・見たもの・加工の見込みの出来事）
 //   npx tsx packages/tools/village-turnover.ts list                         … 走行の一覧（構成 伝わり方 種）
 //   npx tsx packages/tools/village-turnover.ts sum <out.jsonl>              … まとめの表
@@ -71,10 +72,15 @@ type Readout = {
 };
 const EVENT_CAP = 60;
 
-function run(comp: string, channel: string, seed: string, arrival = 'none') {
-  const o = options(comp, channel, seed);
+/** 加工の学び方（対話8 第2往復）。tick は今の刻みごとの数え、bout は全員に札 affBout 1（一回の終わりに入れ、早くやめた一回は下限として残す）。 */
+const LEARNINGS = ['tick', 'bout'];
+
+function run(comp: string, channel: string, seed: string, arrival = 'none', learning = 'tick') {
+  const base = options(comp, channel, seed);
   if (!(arrival in ARRIVALS)) throw new Error(`unknown arrival ${arrival}`);
-  const tag = `turnover ${comp} ${channel} ${seed}${arrival === 'none' ? '' : ` ${arrival}`}`;
+  if (!LEARNINGS.includes(learning)) throw new Error(`unknown learning ${learning}`);
+  const o: VillageOptions = learning === 'bout' ? { ...base, personality: (id) => ({ ...base.personality?.(id), affBout: 1 }) } : base;
+  const tag = `turnover ${comp} ${channel} ${seed}${arrival === 'none' ? '' : ` ${arrival}`}${learning === 'tick' ? '' : ` ${learning}`}`;
   const culture = defaultCulture();
   const joinedAt = new Map<ThingId, number>(ids().slice(0, N).map((id) => [id, 0]));
   const joins: { id: ThingId; at: number; teacher?: ThingId; told: Relations }[] = [];
@@ -116,6 +122,8 @@ function run(comp: string, channel: string, seed: string, arrival = 'none') {
     return e ? { context: e.context ?? null, pHere: round(e.pHere, 3), n: round(e.n, 1), s: round(e.s, 1), weight: round(e.weight, 3), settled: e.settled } : null;
   };
   let tickStart = 0;
+  // 下限として残したやめた一回（札 affBout のとき）: 人ごとの最後の値（回数と刻みの和）。
+  const lowerSeen = new Map<ThingId, { n: number; t: number }>();
   const onTick = (w: World) => {
     world ??= w;
     const present = [...joinedAt.keys()].map((id) => w.thing(id)!).filter((t) => t && !snapshot.has(t.id));
@@ -124,6 +132,8 @@ function run(comp: string, channel: string, seed: string, arrival = 'none') {
         snapshot.set(t.id, { at: w.now, rel: portable(t.rel), attr: { ...t.attr } });
         continue;
       }
+      const lb = t.rel['aff:lb:process:grain'];
+      if (lb) lowerSeen.set(t.id, { n: Number(lb['n'] ?? 0), t: Number(lb['t'] ?? 0) });
       const held = w.attached(t.id).map((h) => h.kind);
       const grainSeen = Object.entries(t.rel).filter(([k, e]) => !k.startsWith('aff:') && e['kind'] === 'grain');
       if (grainSeen.length) mark(t.id, 'knowsGrain', w.now);
@@ -339,6 +349,7 @@ function run(comp: string, channel: string, seed: string, arrival = 'none') {
       pickLostToOthers: losses.get(id) ?? 0,
       processTicks: processTicks.get(id) ?? { atHearth: 0, away: 0 },
       arrivalFood: arrivalFate.get(id) ?? null,
+      lowerBounds: lowerSeen.get(id) ?? null,
       readout: (() => {
         const rd = readouts.get(id);
         if (!rd) return null;
@@ -383,7 +394,7 @@ function run(comp: string, channel: string, seed: string, arrival = 'none') {
     left: people.filter((p) => p.endReason === 'left').length,
   };
   return {
-    tag, composition: comp, channel, seed, arrival, arrivalFood: ARRIVALS[arrival] ?? null, draw: comp === 'random' ? PERSONALITY_DRAW : 'outlier-shy', schedule: SCHEDULE,
+    tag, composition: comp, channel, seed, arrival, arrivalFood: ARRIVALS[arrival] ?? null, learning, draw: comp === 'random' ? PERSONALITY_DRAW : 'outlier-shy', schedule: SCHEDULE,
     cultureHash: textDigest(JSON.stringify(culture)), seconds: round(seconds, 1), final,
     joins: joins.map((j) => ({ id: j.id, day: day(j.at), teacher: j.teacher ?? null })),
     village, people,
@@ -391,11 +402,11 @@ function run(comp: string, channel: string, seed: string, arrival = 'none') {
   };
 }
 
-const [cmd, a1, a2, a3, a4] = process.argv.slice(2);
+const [cmd, a1, a2, a3, a4, a5] = process.argv.slice(2);
 if (cmd === 'draws') {
   console.log(JSON.stringify(draws(a1!, a2!)));
 } else if (cmd === 'run') {
-  console.log(JSON.stringify(run(a1!, a2!, a3!, a4 ?? 'none')));
+  console.log(JSON.stringify(run(a1!, a2!, a3!, a4 ?? 'none', a5 ?? 'tick')));
 } else if (cmd === 'list') {
   for (const c of COMPOSITIONS) for (const ch of Object.keys(CHANNELS)) for (const s of SEEDS) console.log(`${c} ${ch} ${s}`);
 } else if (cmd === 'sum') {
@@ -440,5 +451,5 @@ if (cmd === 'draws') {
     for (const e of rd.events) console.log('  ', JSON.stringify(e));
   }
 } else {
-  console.log('使い方: village-turnover.ts draws <base|random> <種> | run <base|random> <watch|teach> <種> [none|fruit4] | list | sum <out.jsonl> | detail <out.jsonl> | trace <out.jsonl> <走行> <人>');
+  console.log('使い方: village-turnover.ts draws <base|random> <種> | run <base|random> <watch|teach> <種> [none|fruit4] [tick|bout] | list | sum <out.jsonl> | detail <out.jsonl> | trace <out.jsonl> <走行> <人>');
 }
