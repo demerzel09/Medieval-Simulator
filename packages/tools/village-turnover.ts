@@ -127,6 +127,11 @@ function run(comp: string, channel: string, seed: string, arrival = 'none', lear
   let tickStart = 0;
   // 下限として残したやめた一回（札 affBout のとき）: 人ごとの最後の値（回数と刻みの和）。
   const lowerSeen = new Map<ThingId, { n: number; t: number }>();
+  // 穀物の加工の一回の終わり方（対話8 第3往復）: 期限（札 affBout 2 で、学びに入れ始める刻み）の前後 × 完成・やめた。
+  // 期限の前にやめた一回は、穀物を持って炉の手の届く所にいた刻み（本人に見える、加工が進む条件）を別に数える。
+  type BoutEnds = { doneBefore: number; doneAfter: number; quitBefore: number; quitAfter: number; quitBeforeTicks: number; quitBeforeHearthTicks: number };
+  const boutEnds = new Map<ThingId, BoutEnds>();
+  const openBout = new Map<ThingId, { ticks: number; hearth: number; over: boolean }>();
   const onTick = (w: World) => {
     world ??= w;
     const present = [...joinedAt.keys()].map((id) => w.thing(id)!).filter((t) => t && !snapshot.has(t.id));
@@ -208,6 +213,29 @@ function run(comp: string, channel: string, seed: string, arrival = 'none', lear
       const isProc = t.state['intent'] === 'process' && w.thing(String(t.state['target'] ?? ''))?.kind === 'grain';
       const wasProc = prev?.intent === 'process' && prev.targetKind === 'grain';
       const sameBout = isProc && wasProc && prev!.target === t.state['target'];
+      if (wasProc && !sameBout) {
+        const b = openBout.get(t.id);
+        if (b) {
+          const e = boutEnds.get(t.id) ?? { doneBefore: 0, doneAfter: 0, quitBefore: 0, quitAfter: 0, quitBeforeTicks: 0, quitBeforeHearthTicks: 0 };
+          const done = !w.thing(String(prev!.target ?? ''));
+          if (done) e[b.over ? 'doneAfter' : 'doneBefore'] += 1;
+          else if (b.over) e.quitAfter += 1;
+          else {
+            e.quitBefore += 1;
+            e.quitBeforeTicks += b.ticks;
+            e.quitBeforeHearthTicks += b.hearth;
+          }
+          boutEnds.set(t.id, e);
+          openBout.delete(t.id);
+        }
+      }
+      if (isProc) {
+        const b = sameBout ? (openBout.get(t.id) ?? { ticks: 0, hearth: 0, over: false }) : { ticks: 0, hearth: 0, over: false };
+        b.ticks += 1;
+        if (atHearth) b.hearth += 1;
+        if (Number(t.rel['aff:pb']?.['over'] ?? 0) === 1) b.over = true;
+        openBout.set(t.id, b);
+      }
       if (wasProc && !sameBout) note(r, w.now, w.thing(String(prev!.target ?? '')) ? 'processQuit' : 'processDone', { estimate: estimate(t), next: t.state['intent'] ?? null, nextKind: w.thing(String(t.state['target'] ?? ''))?.kind ?? null, mode });
       if (isProc && !sameBout) note(r, w.now, 'processStart', { estimate: estimate(t), atHearth, mode });
       lastState.set(t.id, prevOf(w, t));
@@ -353,6 +381,7 @@ function run(comp: string, channel: string, seed: string, arrival = 'none', lear
       processTicks: processTicks.get(id) ?? { atHearth: 0, away: 0 },
       arrivalFood: arrivalFate.get(id) ?? null,
       lowerBounds: lowerSeen.get(id) ?? null,
+      boutEnds: boutEnds.get(id) ?? null,
       readout: (() => {
         const rd = readouts.get(id);
         if (!rd) return null;
