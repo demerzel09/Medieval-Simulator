@@ -102,7 +102,6 @@
 - 落ちた 12 ファイルを `npx vitest run --maxWorkers=3 <ファイル…>` で走らせ直すと、132 件すべて通った（約 2 分）。落ちたのは主に旧版の経済・戦略ゲームの長い試験で、骨格の `tests/skeleton.test.ts` の 2 件も含む。
 - 全体を確かめるときは、`npm test -- --maxWorkers=3` のように並列を絞る。骨格の試験だけなら、[STATUS の確認した範囲](STATUS.md)にある命令を使う。
 
-**git に入っていないもの。**
-- `.gitignore` に `docs/DESIGN.html` を無視する行を足す変更が、前のPCに未コミットで残っている。ユーザー自身の変更なので触れていない。
+**git に入っていないもの。** `.gitignore` の `docs/DESIGN.html` の行（ユーザーの変更）は、引き継ぎの後にコミットした。
 - 走行の記録 `artifacts/recordings/` は git に入らない。対話8 第3往復の 12 組の数値は [scripts/analysis/dialogue8-r3.cjs](../scripts/analysis/dialogue8-r3.cjs) で集計した。記録を作り直す命令は、このファイルの冒頭に書いた（1 走行あたり約 6 分）。寄り道の場面は `npx tsx packages/tools/detour.ts trip` で再現できる。
 - 研究元の三つのリポジトリは GitHub にある（[RESEARCH の表](RESEARCH.md#experiments)からリンク）。前のPCでは latent-state-adaptation と minimal-enactive-agent をこのリポジトリの隣に置いていた。scone-hmosaic は手元に無かった。
