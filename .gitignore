@@ -3,3 +3,4 @@ dist/
 test-results/
 playwright-report/
 artifacts/recordings/
+docs/DESIGN.html
